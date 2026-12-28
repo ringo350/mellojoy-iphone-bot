@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mellojoy iPhone 席取り補助（本体・8席）
 // @namespace    https://www.mellojoyjapan.com/
-// @version      1.7.3
+// @version      1.7.4
 // @description  iPhone / iPad Safari（Userscripts）用。席タブを時間差で開き、状態表示と12:00のカート投入を補助します。支払いは押しません。
 // @match        https://www.mellojoyjapan.com/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
   'use strict';
 
   const PREFIX = 'mjown:';
-  const VERSION = '1.7.3';
+  const VERSION = '1.7.4';
   const params = new URLSearchParams(location.search);
   const seatNo = Number(params.get('mjseat') || 0);
   const runId = params.get('mjrun') || '';
@@ -614,6 +614,7 @@
       <div id="mj-view-settings">
         <h2>mellojoy iPhone 版</h2>
         <div class="mj-version">v${VERSION}</div>
+        <div id="mj-update"></div>
         <label>買う商品のキーワード（改行か「、」で区切る。どれか1つでも含む商品を買う）</label>
         <textarea id="mj-keywords" rows="3">${cfg.keywords}</textarea>
         <label class="mj-check"><input id="mj-buyall" type="checkbox" ${cfg.buyAll ? 'checked' : ''}> 絞り込まない（出た商品を全部買う）</label>
@@ -764,6 +765,16 @@
     };
     ['#mj-hide','#mj-hide2','#mj-hide3'].forEach(sel=>{ const b=panel.querySelector(sel); if(b) b.addEventListener('click', hidePanel); });
     refreshStatus();
+    // 更新チェック（Userscriptsが自動更新しない場合の案内）
+    fetch('https://raw.githubusercontent.com/ringo350/mellojoy-iphone-bot/main/mellojoy_iphone_main.user.js?ts=' + Date.now())
+      .then(r => r.text())
+      .then(t => {
+        const m = t.match(/@version\s+([0-9.]+)/);
+        const el = panel.querySelector('#mj-update');
+        if (m && el && m[1] !== VERSION) {
+          el.innerHTML = '<a href="https://raw.githubusercontent.com/ringo350/mellojoy-iphone-bot/main/mellojoy_iphone_main.user.js" style="display:block;background:#f59e0b;color:#111;font-weight:800;border-radius:12px;padding:13px;margin-bottom:14px;text-decoration:none">新しい v' + m[1] + ' があります。タップして更新</a>';
+        }
+      }).catch(() => {});
     syncClock().then(refreshStatus);
     setInterval(refreshStatus, 2000);
   }
