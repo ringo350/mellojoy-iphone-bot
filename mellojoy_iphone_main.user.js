@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mellojoy iPhone 席取り補助（本体・8席）
 // @namespace    https://www.mellojoyjapan.com/
-// @version      1.10.0
+// @version      1.11.0
 // @description  iPhone / iPad Safari（Userscripts）用。席タブを時間差で開き、状態表示と12:00のカート投入を補助します。支払いは押しません。
 // @match        https://www.mellojoyjapan.com/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
   'use strict';
 
   const PREFIX = 'mjown:';
-  const VERSION = '1.10.0';
+  const VERSION = '1.11.0';
   const params = new URLSearchParams(location.search);
   const seatNo = Number(params.get('mjseat') || 0);
   const runId = params.get('mjrun') || '';
@@ -232,12 +232,17 @@
       }
       const lastNormalAt = !sessionSuspect && state !== 'closed' && state !== 'captcha' ? Date.now() : (prev && prev.lastNormalAt || null);
       const lastCommOkAt = prev && prev.runId === runId ? (prev.lastCommOkAt || null) : null;
+      const history = prev && prev.runId === runId && Array.isArray(prev.abnormalHistory) ? prev.abnormalHistory.slice() : [];
+      if (sessionSuspect && !(prev && prev.sessionSuspect === sessionSuspect)) {
+        history.push({ at: Date.now(), reason: sessionSuspect, url: location.href });
+      }
+      const health = sessionSuspect ? 'abnormal' : (prev && prev.sessionSuspect ? 'cleared-unconfirmed' : (lastCommOkAt ? 'comm-ok-unconfirmed' : 'unconfirmed'));
       const queueEnteredAt = prev && prev.runId === runId && prev.queueEnteredAt ? prev.queueEnteredAt : (state === 'queue' ? Date.now() : null);
       const passedAt = prev && prev.runId === runId && prev.passedAt
         ? prev.passedAt
         : (state === 'checkout' || state === 'soldout' ? Date.now() : null);
       save('seat:' + seatNo, Object.assign({
-        runId, seat: seatNo, state, url: location.href, at: Date.now(), frameAt, passedAt, queueEnteredAt, sessionSuspect, lastNormalAt, lastSeenAt: Date.now(), lastCommOkAt,
+        runId, seat: seatNo, state, url: location.href, at: Date.now(), frameAt, passedAt, queueEnteredAt, sessionSuspect, lastNormalAt, lastSeenAt: Date.now(), lastCommOkAt, abnormalHistory: history.slice(-20), health, commSuspect: prev && prev.runId === runId ? (prev.commSuspect || null) : null, lastCommAt: prev && prev.runId === runId ? (prev.lastCommAt || null) : null,
         waitMinutes: waitMatch ? Number(waitMatch[1]) : null,
         eta: load('eta:' + seatNo, null),
       }, extra || {}));
@@ -257,13 +262,33 @@
       if (ready && !document.title.startsWith('🟢')) document.title = '🟢 席' + seatNo + ' ' + document.title;
     }
 
+    function recordComm(kind, status, ok) {
+      const prev = load('seat:' + seatNo, {}) || {};
+      const patch = { lastCommAt: Date.now(), lastCommKind: kind, lastCommStatus: status };
+      if (ok) patch.lastCommOkAt = Date.now();
+      if (status === 401 || status === 403) patch.commSuspect = '認証・アクセス異常の疑い（HTTP ' + status + '）';
+      else if (status >= 500) patch.commSuspect = 'サーバーエラー（HTTP ' + status + '）';
+      else if (ok) patch.commSuspect = null;
+      save('seat:' + seatNo, Object.assign({}, prev, patch));
+    }
+    async function seatFetch(kind, url, opts) {
+      try {
+        const res = await fetch(url, opts);
+        recordComm(kind, res.status, res.ok);
+        return res;
+      } catch (e) {
+        recordComm(kind, 'timeout/error', false);
+        throw e;
+      }
+    }
+
     async function tryCart(cfg) {
       if (cartDone) return;
       const keywords = cfg.buyAll ? [] : splitWords(cfg.keywords);
       const excludes = splitWords(cfg.excludeKeywords);
       if (cfg.buyAll) {
         try {
-          const res = await fetch('/products.json?limit=250', { credentials: 'include', cache: 'no-store' });
+          const res = await seatFetch('products','/products.json?limit=250', { credentials: 'include', cache: 'no-store' });
           if (!res.ok) return;
           const data = await res.json();
           const picked = [];
@@ -281,7 +306,7 @@
       }
       if (!keywords.length) return;
       try {
-        const res = await fetch('/products.json?limit=250', { credentials: 'include', cache: 'no-store' });
+        const res = await seatFetch('products','/products.json?limit=250', { credentials: 'include', cache: 'no-store' });
         if (!res.ok) return;
         const data = await res.json();
         const products = Array.isArray(data.products) ? data.products : [];
@@ -344,12 +369,12 @@
       verifying = true;
       lastVerify = Date.now();
       try {
-        const cartRes = await fetch('/cart.js', { credentials: 'include', cache: 'no-store' });
+        const cartRes = await seatFetch('cart','/cart.js', { credentials: 'include', cache: 'no-store' });
         if (!cartRes.ok) return;
         const cart = await cartRes.json();
         const items = Array.isArray(cart.items) ? cart.items : [];
         if (!items.length) return;
-        const prodRes = await fetch('/products.json?limit=250', { credentials: 'include', cache: 'no-store' });
+        const prodRes = await seatFetch('products','/products.json?limit=250', { credentials: 'include', cache: 'no-store' });
         if (!prodRes.ok) return;
         const data = await prodRes.json();
         const available = new Map();
@@ -362,7 +387,7 @@
           return;
         }
         for (const item of bad) {
-          await fetch('/cart/change.js', {
+          await seatFetch('cart-change','/cart/change.js', {
             method: 'POST',
             credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
@@ -571,7 +596,7 @@
       else if (/支払い|お支払い|カード番号|今すぐ支払う/.test(text)) state = 'checkout';
       else if (/This store will be right back/i.test(text)) state = 'closed';
       const waitMinutes = etaMatch ? Math.ceil(Number(etaMatch[1])/60) : (waitMatch ? Number(waitMatch[1]) : null);
-      save('monitor', { at: Date.now(), state, waitMinutes, url: res.url });
+      save('monitor', { at: Date.now(), state, waitMinutes, url: res.url, sharedCommOkAt: Date.now(), sharedCommStatus: res.status });
       if (state === 'queue' && waitMinutes != null) rescheduleSeats(waitMinutes);
     } catch (error) {
       save('monitor', { at: Date.now(), state: 'error', err: String(error && error.message || error) });
@@ -744,9 +769,10 @@
           errorText = ` / 予測誤差 ${errMin >= 0 ? '+' : ''}${errMin}分`;
         }
         const stale = Date.now() - info.at > 15000 ? ' / 未確認（裏タブ停止の可能性）' : '';
-        const sessionText = info.sessionSuspect ? ` / ⚠セッション切れ疑い: ${info.sessionSuspect}` : '';
+        const sessionText = info.sessionSuspect ? ` / ⚠異常疑い: ${info.sessionSuspect}` : (info.health === 'cleared-unconfirmed' ? ' / 異常解除（未確認）' : '');
+        const histText = info.abnormalHistory && info.abnormalHistory.length ? ` / 異常履歴${info.abnormalHistory.length}件` : '';
         const timesText = ` / 最終確認 ${fmtTime(info.lastSeenAt || info.at)} / 最終正常 ${fmtTime(info.lastNormalAt)} / 最終通信成功 ${info.lastCommOkAt ? fmtTime(info.lastCommOkAt) : '未確認'}`;
-        html += `<div style="padding:6px 8px;border-left:5px solid ${color[info.state] || '#6b7280'};margin-top:5px;background:rgba(255,255,255,.08)">席${seat} ${label[info.state] || 'UNKNOWN'} / ${etaText}${errorText}${stale}${sessionText}${timesText}</div>`;
+        html += `<div style="padding:6px 8px;border-left:5px solid ${color[info.state] || '#6b7280'};margin-top:5px;background:rgba(255,255,255,.08)">席${seat} ${label[info.state] || 'UNKNOWN'} / ${etaText}${errorText}${stale}${sessionText}${histText}${timesText}</div>`;
       }
       el.innerHTML = html;
     }
