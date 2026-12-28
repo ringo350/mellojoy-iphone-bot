@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mellojoy iPhone 席取り補助（本体・8席）
 // @namespace    https://www.mellojoyjapan.com/
-// @version      1.12.1
+// @version      1.12.2
 // @description  iPhone / iPad Safari（Userscripts）用。席タブを時間差で開き、状態表示と12:00のカート投入を補助します。支払いは押しません。
 // @match        https://www.mellojoyjapan.com/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
   'use strict';
 
   const PREFIX = 'mjown:';
-  const VERSION = '1.12.1';
+  const VERSION = '1.12.2';
   const params = new URLSearchParams(location.search);
   const seatNo = Number(params.get('mjseat') || 0);
   const runId = params.get('mjrun') || '';
@@ -150,7 +150,7 @@
       #mjown-status{white-space:pre-wrap;text-align:left;font-size:17px;line-height:1.65;margin:26px 0}
       #mjown-eta-list{text-align:left;font-size:13px}
       #mjown-seat{position:fixed;inset:0;z-index:2147483647;background:linear-gradient(180deg,#1d4ed8,#172554);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font:700 34px -apple-system,sans-serif;pointer-events:none;text-align:center;padding:20px;box-sizing:border-box}
-      #mjown-seat.ready{background:linear-gradient(180deg,#16a34a,#14532d)} #mjown-seat small{font-size:14px;font-weight:600;opacity:.9}
+      #mjown-seat.ready{background:#16a34a;inset:0 0 auto 0;height:54px;font-size:20px;flex-direction:row} #mjown-seat small{font-size:14px;font-weight:600;opacity:.9}
       body.mjown-ready{box-shadow:inset 0 0 0 8px #22c55e}
     `;
     (document.head || document.documentElement).appendChild(style);

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mellojoy iPhone 席取り補助（タブを開く係）
 // @namespace    https://www.mellojoyjapan.com/
-// @version      1.12.1
+// @version      1.12.2
 // @description  本体から頼まれた席タブを、タップなしで裏タブに開きます。本体と一緒にONにしてください。
 // @match        https://www.mellojoyjapan.com/*
 // @run-at       document-end
@@ -51,7 +51,7 @@
   async function loop() {
     const run = load('run', null);
     const active = !!(run && run.active && Date.now() < Math.max(run.releaseAt || 0, run.startedAt || 0) + 2 * 60 * 60 * 1000);
-    save('opener', { at: Date.now(), gm: gmName, tab: tabId, version: '1.12.1' });
+    save('opener', { at: Date.now(), gm: gmName, tab: tabId, version: '1.12.2' });
 
     if (active && !busy && gmName !== 'なし') {
       for (let seat = 1; seat <= 12; seat++) {
