@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mellojoy iPhone 席取り補助（本体・8席）
 // @namespace    https://www.mellojoyjapan.com/
-// @version      1.9.0
+// @version      1.10.0
 // @description  iPhone / iPad Safari（Userscripts）用。席タブを時間差で開き、状態表示と12:00のカート投入を補助します。支払いは押しません。
 // @match        https://www.mellojoyjapan.com/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
   'use strict';
 
   const PREFIX = 'mjown:';
-  const VERSION = '1.9.0';
+  const VERSION = '1.10.0';
   const params = new URLSearchParams(location.search);
   const seatNo = Number(params.get('mjseat') || 0);
   const runId = params.get('mjrun') || '';
@@ -218,18 +218,26 @@
       const waitMatch = pageText().match(/約\s*(\d+)\s*分/);
       const prev = load('seat:' + seatNo, null);
       const frameAt = (load('open:' + seatNo, {}) || {}).at || null;
-      const sessionSuspect = /\/account\/login|\/login/.test(location.pathname)
+      const text = pageText();
+      const authError = /セッションの有効期限|セッションが切れ|再度ログイン|認証エラー|ログインしてください|session (has )?expired|please log in/i.test(text);
+      const unexpected = prev && prev.runId === runId && (prev.state === 'checkout' || prev.state === 'queue') && state === 'page';
+      let sessionSuspect = /\/account\/login|\/login/.test(location.pathname)
         ? 'ログイン画面へ遷移'
-        : (prev && prev.runId === runId && (prev.state === 'checkout' || prev.state === 'queue') && state === 'page' && location.pathname === '/')
-          ? 'トップへ予期しない遷移'
-          : null;
+        : authError ? '認証エラー文言を検知'
+        : unexpected ? '予期しないURL遷移: ' + location.pathname
+        : null;
+      // 異常表示を維持: 一度疑いが出たら、チェックアウト画面に戻るまで解除しない
+      if (!sessionSuspect && prev && prev.runId === runId && prev.sessionSuspect && state !== 'checkout') {
+        sessionSuspect = prev.sessionSuspect;
+      }
       const lastNormalAt = !sessionSuspect && state !== 'closed' && state !== 'captcha' ? Date.now() : (prev && prev.lastNormalAt || null);
+      const lastCommOkAt = prev && prev.runId === runId ? (prev.lastCommOkAt || null) : null;
       const queueEnteredAt = prev && prev.runId === runId && prev.queueEnteredAt ? prev.queueEnteredAt : (state === 'queue' ? Date.now() : null);
       const passedAt = prev && prev.runId === runId && prev.passedAt
         ? prev.passedAt
         : (state === 'checkout' || state === 'soldout' ? Date.now() : null);
       save('seat:' + seatNo, Object.assign({
-        runId, seat: seatNo, state, url: location.href, at: Date.now(), frameAt, passedAt, queueEnteredAt, sessionSuspect, lastNormalAt, lastSeenAt: Date.now(),
+        runId, seat: seatNo, state, url: location.href, at: Date.now(), frameAt, passedAt, queueEnteredAt, sessionSuspect, lastNormalAt, lastSeenAt: Date.now(), lastCommOkAt,
         waitMinutes: waitMatch ? Number(waitMatch[1]) : null,
         eta: load('eta:' + seatNo, null),
       }, extra || {}));
@@ -637,7 +645,7 @@
         if (info.eta && info.eta.etaSeconds != null) text += ` / ETA約${Math.ceil(info.eta.etaSeconds/60)}分 → 通過予想 ${fmtTime(info.eta.predictedPassAt)}`;
         if (info.frameAt) text += ` / 枠取り ${fmtTime(info.frameAt)}`;
         if (info.passedAt) text += ` → 通過 ${fmtTime(info.passedAt)}`;
-        if (Date.now() - info.at > 15000) text += ` / ⚠ ${Math.round((Date.now()-info.at)/1000)}秒更新なし（裏タブ停止の可能性）`;
+        if (Date.now() - info.at > 15000) text += ` / 未確認（${Math.round((Date.now()-info.at)/1000)}秒更新なし）`;
         if (info.cart) text += ` / カート: ${info.cart.join('、')}`;
         if (info.removedSoldout) text += ` / 売り切れ除去: ${info.removedSoldout.join('、')}`;
       } else if (opened && opened.id === run.id) {
@@ -735,9 +743,9 @@
           const errMin = Math.round((info.passedAt - eta.predictedPassAt) / 60000);
           errorText = ` / 予測誤差 ${errMin >= 0 ? '+' : ''}${errMin}分`;
         }
-        const stale = Date.now() - info.at > 15000 ? ' / ⚠通信停止' : '';
+        const stale = Date.now() - info.at > 15000 ? ' / 未確認（裏タブ停止の可能性）' : '';
         const sessionText = info.sessionSuspect ? ` / ⚠セッション切れ疑い: ${info.sessionSuspect}` : '';
-        const timesText = ` / 最終正常 ${fmtTime(info.lastNormalAt)} / 最終確認 ${fmtTime(info.lastSeenAt || info.at)}`;
+        const timesText = ` / 最終確認 ${fmtTime(info.lastSeenAt || info.at)} / 最終正常 ${fmtTime(info.lastNormalAt)} / 最終通信成功 ${info.lastCommOkAt ? fmtTime(info.lastCommOkAt) : '未確認'}`;
         html += `<div style="padding:6px 8px;border-left:5px solid ${color[info.state] || '#6b7280'};margin-top:5px;background:rgba(255,255,255,.08)">席${seat} ${label[info.state] || 'UNKNOWN'} / ${etaText}${errorText}${stale}${sessionText}${timesText}</div>`;
       }
       el.innerHTML = html;
