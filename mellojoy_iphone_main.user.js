@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mellojoy iPhone 席取り補助（本体・8席）
 // @namespace    https://www.mellojoyjapan.com/
-// @version      1.8.0
+// @version      1.8.1
 // @description  iPhone / iPad Safari（Userscripts）用。席タブを時間差で開き、状態表示と12:00のカート投入を補助します。支払いは押しません。
 // @match        https://www.mellojoyjapan.com/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
   'use strict';
 
   const PREFIX = 'mjown:';
-  const VERSION = '1.8.0';
+  const VERSION = '1.8.1';
   const params = new URLSearchParams(location.search);
   const seatNo = Number(params.get('mjseat') || 0);
   const runId = params.get('mjrun') || '';
@@ -58,6 +58,11 @@
     const d = new Date();
     d.setHours(h || 0, m || 0, 0, 0);
     return d.getTime();
+  }
+  function nextReleaseAt(hhmm) {
+    let t = todayAt(hhmm);
+    if (t <= Date.now()) t += 24 * 60 * 60 * 1000;
+    return t;
   }
   function fmtTime(ts) {
     if (!ts) return '--:--:--';
@@ -482,8 +487,9 @@
   function seatTimes(cfg, immediate) {
     const seats = Math.min(12, Math.max(1, Number(cfg.seats) || 8));
     const offset = clockOffset();
-    const startAt = immediate ? Date.now() + 3000 : todayAt(cfg.startTime) - offset;
-    const endAt = Math.max(startAt, todayAt(cfg.endTime) - offset);
+    const dayShift = nextReleaseAt(cfg.releaseTime) - todayAt(cfg.releaseTime);
+    const startAt = immediate ? Date.now() + 3000 : todayAt(cfg.startTime) + dayShift - offset;
+    const endAt = Math.max(startAt, todayAt(cfg.endTime) + dayShift - offset);
     if (seats === 1) return [startAt];
     return Array.from({ length: seats }, (_, i) => Math.round(startAt + (endAt - startAt) * i / (seats - 1)));
   }
@@ -508,7 +514,7 @@
     const cfg = config();
     const id = Date.now().toString(36);
     const times = seatTimes(cfg, immediate);
-    save('run', { id, active: true, startedAt: Date.now(), releaseAt: todayAt(cfg.releaseTime) });
+    save('run', { id, active: true, startedAt: Date.now(), releaseAt: nextReleaseAt(cfg.releaseTime) });
     times.forEach((at, i) => {
       const seat = i + 1;
       const sep = cfg.frameUrl.includes('?') ? '&' : '?';
@@ -551,7 +557,7 @@
     const cfg = config();
     const run = load('run', null);
     const opener = load('opener', null);
-    const lines = [`司令塔 v${VERSION}`];
+    const lines = [];
     const run0 = load('run', null);
     if (run0 && run0.active) {
       let openedCount = 0;
@@ -559,10 +565,10 @@
         const opened = load('opened:' + seat, null);
         if (opened && opened.id === run0.id && opened.state === 'ok') openedCount++;
       }
-      const remainSec = Math.max(0, Math.floor((todayAt(cfg.releaseTime) - serverNow()) / 1000));
+      const remainSec = Math.max(0, Math.floor((nextReleaseAt(cfg.releaseTime) - serverNow()) / 1000));
       lines.push('準備OK');
       lines.push(`開いた席 ${openedCount} / ${cfg.seats}`);
-      lines.push(`${cfg.releaseTime.split(':')[0]}時まで あと ${Math.floor(remainSec/60)}:${String(remainSec%60).padStart(2,'0')}`);
+      lines.push(`${cfg.releaseTime.split(':')[0]}時まで あと ${Math.floor(remainSec/3600)}:${String(Math.floor(remainSec%3600/60)).padStart(2,'0')}:${String(remainSec%60).padStart(2,'0')}`);
       lines.push(`キーワード: ${cfg.buyAll ? '絞り込まない' : cfg.keywords} / 1商品 ${cfg.quantity}個`);
       lines.push(`枠取り用: ${cfg.frameUrl}`);
       lines.push('このタブを表に出したまま、画面を消さないでください');
