@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mellojoy iPhone 席取り補助（本体・8席）
 // @namespace    https://www.mellojoyjapan.com/
-// @version      1.7.1
+// @version      1.7.2
 // @description  iPhone / iPad Safari（Userscripts）用。席タブを時間差で開き、状態表示と12:00のカート投入を補助します。支払いは押しません。
 // @match        https://www.mellojoyjapan.com/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
   'use strict';
 
   const PREFIX = 'mjown:';
-  const VERSION = '1.7.1';
+  const VERSION = '1.7.2';
   const params = new URLSearchParams(location.search);
   const seatNo = Number(params.get('mjseat') || 0);
   const runId = params.get('mjrun') || '';
@@ -652,6 +652,7 @@
       </div>
       <div id="mj-view-tower" style="display:none">
         <h2>司令塔</h2>
+        <div class="mj-version">v${VERSION}</div>
         <div id="mjown-status"></div>
         <div>
           <button id="mj-change">キーワードを変える</button>
