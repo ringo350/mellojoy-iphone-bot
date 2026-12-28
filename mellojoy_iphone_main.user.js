@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mellojoy iPhone 席取り補助（本体・8席）
 // @namespace    https://www.mellojoyjapan.com/
-// @version      1.12.2
+// @version      1.13.0
 // @description  iPhone / iPad Safari（Userscripts）用。席タブを時間差で開き、状態表示と12:00のカート投入を補助します。支払いは押しません。
 // @match        https://www.mellojoyjapan.com/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
   'use strict';
 
   const PREFIX = 'mjown:';
-  const VERSION = '1.12.2';
+  const VERSION = '1.13.0';
   const params = new URLSearchParams(location.search);
   const seatNo = Number(params.get('mjseat') || 0);
   const runId = params.get('mjrun') || '';
@@ -282,6 +282,17 @@
       }
     }
 
+    async function addToCart(picked, quantity) {
+      // サイトへ戻らず、チェックアウト画面のままカートへ追加する（再キュー回避）
+      const items = picked.map((x) => ({ id: x.id, quantity }));
+      const res = await seatFetch('cart-add', '/cart/add.js', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items }),
+      });
+      return res.ok;
+    }
+
     async function tryCart(cfg) {
       if (cartDone) return;
       const keywords = cfg.buyAll ? [] : splitWords(cfg.keywords);
@@ -300,7 +311,8 @@
           if (!picked.length) return;
           cartDone = true;
           heartbeat({ cart: picked.map((x) => x.title), cartAt: Date.now() });
-          location.href = '/cart/' + picked.map((x) => `${x.id}:${cfg.quantity}`).join(',');
+          await addToCart(picked, cfg.quantity);
+          location.reload();
         } catch (_) {}
         return;
       }
@@ -356,8 +368,8 @@
         if (!picked.length) return;
         cartDone = true;
         heartbeat({ cart: picked.map((x) => x.title), cartAt: Date.now() });
-        const path = picked.map((x) => `${x.id}:${cfg.quantity}`).join(',');
-        location.href = '/cart/' + path;
+        await addToCart(picked, cfg.quantity);
+        location.reload();
       } catch (_) {
         // 次の周期で再試行
       }
