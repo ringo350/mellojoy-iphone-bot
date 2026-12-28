@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mellojoy iPhone 席取り補助（本体・8席）
 // @namespace    https://www.mellojoyjapan.com/
-// @version      1.7.4
+// @version      1.8.0
 // @description  iPhone / iPad Safari（Userscripts）用。席タブを時間差で開き、状態表示と12:00のカート投入を補助します。支払いは押しません。
 // @match        https://www.mellojoyjapan.com/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
   'use strict';
 
   const PREFIX = 'mjown:';
-  const VERSION = '1.7.4';
+  const VERSION = '1.8.0';
   const params = new URLSearchParams(location.search);
   const seatNo = Number(params.get('mjseat') || 0);
   const runId = params.get('mjrun') || '';
@@ -488,6 +488,22 @@
     return Array.from({ length: seats }, (_, i) => Math.round(startAt + (endAt - startAt) * i / (seats - 1)));
   }
 
+  async function autoFrameUrl() {
+    try {
+      const res = await fetch('/products.json?limit=250', { credentials: 'same-origin', cache: 'no-store' });
+      const data = await res.json();
+      const products = data.products || [];
+      for (const product of products) {
+        for (const variant of product.variants || []) {
+          if (!variant.available) {
+            return { url: location.origin + '/cart/' + variant.id + ':1', name: product.title };
+          }
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
   function startRun(immediate) {
     const cfg = config();
     const id = Date.now().toString(36);
@@ -548,6 +564,7 @@
       lines.push(`開いた席 ${openedCount} / ${cfg.seats}`);
       lines.push(`${cfg.releaseTime.split(':')[0]}時まで あと ${Math.floor(remainSec/60)}:${String(remainSec%60).padStart(2,'0')}`);
       lines.push(`キーワード: ${cfg.buyAll ? '絞り込まない' : cfg.keywords} / 1商品 ${cfg.quantity}個`);
+      lines.push(`枠取り用: ${cfg.frameUrl}`);
       lines.push('このタブを表に出したまま、画面を消さないでください');
     }
     lines.push(`時計補正: ${clockOffset() >= 0 ? '+' : ''}${(clockOffset()/1000).toFixed(1)}秒（店舗時刻 ${fmtTime(serverNow())}）`);
@@ -633,6 +650,7 @@
             <div><label>最後の席</label><input id="mj-end" type="time" value="${cfg.endTime}"></div>
             <div><label>発売</label><input id="mj-release" type="time" value="${cfg.releaseTime}"></div>
           </div>
+          <label class="mj-check"><input id="mj-autoframe" type="checkbox" checked> 枠取り用URLをその日の商品から自動取得</label>
           <label>枠取り用URL（直カートリンク）</label>
           <input id="mj-frame" value="${String(cfg.frameUrl).replace(/"/g, '&quot;')}">
           <label>除外キーワード</label>
@@ -729,10 +747,21 @@
     const showSettings = () => { panel.querySelector('#mj-view-settings').style.display='block'; panel.querySelector('#mj-view-tower').style.display='none'; };
     panel.querySelector('#mj-change').addEventListener('click', showSettings);
     panel.querySelector('#mj-standby').addEventListener('click', async () => {
-      readForm(); startRun(false); startMonitor(); showTower(); refreshStatus();
+      readForm();
+      if (panel.querySelector('#mj-autoframe').checked) {
+        const auto = await autoFrameUrl();
+        if (auto) { panel.querySelector('#mj-frame').value = auto.url; readForm(); }
+      }
+      startRun(false); startMonitor(); showTower(); refreshStatus();
       try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch (_) {}
     });
-    panel.querySelector('#mj-now').addEventListener('click', () => { readForm(); startRun(true); startMonitor(); showTower(); refreshStatus(); });
+    panel.querySelector('#mj-now').addEventListener('click', async () => {
+      readForm();
+      if (panel.querySelector('#mj-autoframe').checked) {
+        const auto = await autoFrameUrl();
+        if (auto) { panel.querySelector('#mj-frame').value = auto.url; readForm(); }
+      }
+      startRun(true); startMonitor(); showTower(); refreshStatus(); });
     panel.querySelector('#mj-stop').addEventListener('click', () => {
       const run = load('run', {});
       save('run', Object.assign({}, run, { active: false, stoppedAt: Date.now() }));
