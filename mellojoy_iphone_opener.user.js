@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         [v0.1.2] Mellojoy iPhone 席取り補助（タブを開く係）
+// @name         Mellojoy iPhone 席取り補助（タブを開く係）
 // @namespace    https://www.mellojoyjapan.com/
-// @version      0.1.2
+// @version      0.1.3
 // @description  本体から頼まれた席タブを、タップなしで裏タブに開きます。本体と一緒にONにしてください。
 // @match        https://www.mellojoyjapan.com/*
 // @run-at       document-end
