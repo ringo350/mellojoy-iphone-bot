@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mellojoy iPhone 席取り補助（本体・8席）
 // @namespace    https://www.mellojoyjapan.com/
-// @version      1.7.2
+// @version      1.7.3
 // @description  iPhone / iPad Safari（Userscripts）用。席タブを時間差で開き、状態表示と12:00のカート投入を補助します。支払いは押しません。
 // @match        https://www.mellojoyjapan.com/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
   'use strict';
 
   const PREFIX = 'mjown:';
-  const VERSION = '1.7.2';
+  const VERSION = '1.7.3';
   const params = new URLSearchParams(location.search);
   const seatNo = Number(params.get('mjseat') || 0);
   const runId = params.get('mjrun') || '';
@@ -623,6 +623,7 @@
         </div>
         <button id="mj-standby" class="primary">スタンバイ開始</button>
         <button id="mj-now" style="width:100%">今すぐ開始</button>
+        <button id="mj-hide2" style="width:100%">パネルを閉じる</button>
         <details>
           <summary>詳細設定</summary>
           <div class="row mjown-row">
@@ -659,6 +660,7 @@
           <button id="mj-copylog">ログ</button>
         </div>
         <button id="mj-stop" class="danger">止める</button>
+        <button id="mj-hide3">パネルを閉じる</button>
         <div id="mjown-eta-list"></div>
       </div>
     `;
@@ -748,7 +750,19 @@
       try { await navigator.clipboard.writeText(text); alert('コピーしました'); }
       catch (_) { prompt('コピーしてください', text); }
     });
-    panel.querySelector('#mj-hide').addEventListener('click', () => panel.remove());
+    const hidePanel = () => {
+      panel.style.display = 'none';
+      let fab = document.getElementById('mjown-fab');
+      if (!fab) {
+        fab = document.createElement('button');
+        fab.id = 'mjown-fab';
+        fab.textContent = 'メロジョイ v' + VERSION;
+        fab.style.cssText = 'position:fixed;right:12px;bottom:90px;z-index:2147483647;background:#0b5ed7;color:#fff;border:0;border-radius:999px;padding:12px 16px;font:700 14px -apple-system,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.35)';
+        fab.addEventListener('click', () => { panel.style.display = 'block'; fab.remove(); });
+        document.body.appendChild(fab);
+      }
+    };
+    ['#mj-hide','#mj-hide2','#mj-hide3'].forEach(sel=>{ const b=panel.querySelector(sel); if(b) b.addEventListener('click', hidePanel); });
     refreshStatus();
     syncClock().then(refreshStatus);
     setInterval(refreshStatus, 2000);
