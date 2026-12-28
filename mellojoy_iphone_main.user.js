@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mellojoy iPhone 席取り補助（本体・8席）
 // @namespace    https://www.mellojoyjapan.com/
-// @version      1.11.0
+// @version      1.12.0
 // @description  iPhone / iPad Safari（Userscripts）用。席タブを時間差で開き、状態表示と12:00のカート投入を補助します。支払いは押しません。
 // @match        https://www.mellojoyjapan.com/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
   'use strict';
 
   const PREFIX = 'mjown:';
-  const VERSION = '1.11.0';
+  const VERSION = '1.12.0';
   const params = new URLSearchParams(location.search);
   const seatNo = Number(params.get('mjseat') || 0);
   const runId = params.get('mjrun') || '';
@@ -149,8 +149,8 @@
       #mjown-panel summary{font-weight:700}
       #mjown-status{white-space:pre-wrap;text-align:left;font-size:17px;line-height:1.65;margin:26px 0}
       #mjown-eta-list{text-align:left;font-size:13px}
-      #mjown-seat{position:fixed;left:8px;top:8px;z-index:2147483647;background:rgba(20,20,20,.92);color:#fff;border-radius:999px;padding:7px 11px;font:700 13px -apple-system,sans-serif;pointer-events:none}
-      #mjown-seat.ready{background:#16a34a}
+      #mjown-seat{position:fixed;inset:0;z-index:2147483647;background:linear-gradient(180deg,#1d4ed8,#172554);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font:700 34px -apple-system,sans-serif;pointer-events:none;text-align:center;padding:20px;box-sizing:border-box}
+      #mjown-seat.ready{background:linear-gradient(180deg,#16a34a,#14532d)} #mjown-seat small{font-size:14px;font-weight:600;opacity:.9}
       body.mjown-ready{box-shadow:inset 0 0 0 8px #22c55e}
     `;
     (document.head || document.documentElement).appendChild(style);
@@ -256,7 +256,7 @@
         el.id = 'mjown-seat';
         document.documentElement.appendChild(el);
       }
-      el.textContent = `席${seatNo} ${STATE_LABEL[state] || state}`;
+      el.innerHTML = `<div>${seatNo}席目</div><small>このまま開いておいてください（触らないでください）</small><small>${STATE_LABEL[state] || state}</small>`;
       el.className = ready ? 'ready' : '';
       document.body && document.body.classList.toggle('mjown-ready', !!ready);
       if (ready && !document.title.startsWith('🟢')) document.title = '🟢 席' + seatNo + ' ' + document.title;
@@ -471,7 +471,7 @@
       }
       const releaseAt = todayAt(cfg.releaseTime);
       const now = serverNow();
-      const ready = now >= releaseAt - 5000 && (state === 'checkout' || state === 'cart');
+      const ready = state === 'checkout' || state === 'cart';
       renderSeat(state, ready);
       if (ready) notifyReady();
 
@@ -709,7 +709,7 @@
 
       </div>
       <div id="mj-view-tower" style="display:none">
-        <h2>司令塔</h2>
+        <div id="mj-banner" style="background:#2563eb;border-radius:10px;padding:12px;text-align:center;font-weight:800;font-size:18px;margin-bottom:10px">12時に見るタブ</div><h2>司令塔</h2>
         <div class="mj-version">v${VERSION}</div>
         <div id="mjown-status"></div>
         <div>
