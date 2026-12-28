@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mellojoy iPhone 席取り補助（本体・8席）
 // @namespace    https://www.mellojoyjapan.com/
-// @version      1.8.2
+// @version      1.9.0
 // @description  iPhone / iPad Safari（Userscripts）用。席タブを時間差で開き、状態表示と12:00のカート投入を補助します。支払いは押しません。
 // @match        https://www.mellojoyjapan.com/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
   'use strict';
 
   const PREFIX = 'mjown:';
-  const VERSION = '1.8.2';
+  const VERSION = '1.9.0';
   const params = new URLSearchParams(location.search);
   const seatNo = Number(params.get('mjseat') || 0);
   const runId = params.get('mjrun') || '';
@@ -526,6 +526,25 @@
     return { id, times };
   }
 
+  function rescheduleSeats(etaMinutes) {
+    const cfg = config();
+    const run = load('run', null);
+    if (!run || !run.active || !Number.isFinite(etaMinutes)) return;
+    const releaseAt = run.releaseAt || nextReleaseAt(cfg.releaseTime);
+    const center = releaseAt - etaMinutes * 60000;
+    const spread = 13 * 60000;
+    const seats = Math.min(12, Math.max(1, Number(cfg.seats) || 8));
+    for (let seat = 1; seat <= seats; seat++) {
+      const opened = load('opened:' + seat, null);
+      if (opened && opened.id === run.id && opened.state === 'ok') continue;
+      const open = load('open:' + seat, null);
+      if (!open || open.id !== run.id) continue;
+      let at = seats === 1 ? center : Math.round(center - spread/2 + spread * (seat-1)/(seats-1));
+      if (at < Date.now() + 5000) at = Date.now() + 5000 + (seat-1)*10000;
+      save('open:' + seat, Object.assign({}, open, { at, etaMinutes, rescheduledAt: Date.now() }));
+    }
+    save('schedule', { etaMinutes, center, at: Date.now() });
+  }
 
   let monitorTimer = null;
   async function probeQueue() {
@@ -537,12 +556,15 @@
       const html = await res.text();
       const text = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
       const waitMatch = text.match(/約\s*(\d+)\s*分/);
+      const etaMatch = html.match(/queueEtaSeconds"?\s*[:=]\s*(\d+(?:\.\d+)?)/);
       let state = 'page';
       if (/お待ちください|順番待ち|予想待ち時間|まもなくチェックアウト|queue/i.test(text)) state = 'queue';
       else if (/売り切れました|在庫がありません|sold out/i.test(text)) state = 'soldout';
       else if (/支払い|お支払い|カード番号|今すぐ支払う/.test(text)) state = 'checkout';
       else if (/This store will be right back/i.test(text)) state = 'closed';
-      save('monitor', { at: Date.now(), state, waitMinutes: waitMatch ? Number(waitMatch[1]) : null, url: res.url });
+      const waitMinutes = etaMatch ? Math.ceil(Number(etaMatch[1])/60) : (waitMatch ? Number(waitMatch[1]) : null);
+      save('monitor', { at: Date.now(), state, waitMinutes, url: res.url });
+      if (state === 'queue' && waitMinutes != null) rescheduleSeats(waitMinutes);
     } catch (error) {
       save('monitor', { at: Date.now(), state: 'error', err: String(error && error.message || error) });
     }
@@ -571,6 +593,9 @@
       lines.push(`${cfg.releaseTime.split(':')[0]}時まで あと ${Math.floor(remainSec/3600)}:${String(Math.floor(remainSec%3600/60)).padStart(2,'0')}:${String(remainSec%60).padStart(2,'0')}`);
       lines.push(`キーワード: ${cfg.buyAll ? '絞り込まない' : cfg.keywords} / 1商品 ${cfg.quantity}個`);
       lines.push(`枠取り用: ${cfg.frameUrl}`);
+      const sched = load('schedule', null);
+      if (sched) lines.push(`席時刻: 並び検知 ETA約${sched.etaMinutes}分 → 中心 ${fmtTime(sched.center)} に再計算`);
+      else lines.push('席時刻: 並び検知待ち（ETAが出たら再計算）');
       lines.push('このタブを表に出したまま、画面を消さないでください');
     }
     lines.push(`時計補正: ${clockOffset() >= 0 ? '+' : ''}${(clockOffset()/1000).toFixed(1)}秒（店舗時刻 ${fmtTime(serverNow())}）`);
