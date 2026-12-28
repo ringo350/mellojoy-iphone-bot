@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mellojoy iPhone 席取り補助（本体・8席）
 // @namespace    https://www.mellojoyjapan.com/
-// @version      1.8.1
+// @version      1.8.2
 // @description  iPhone / iPad Safari（Userscripts）用。席タブを時間差で開き、状態表示と12:00のカート投入を補助します。支払いは押しません。
 // @match        https://www.mellojoyjapan.com/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
   'use strict';
 
   const PREFIX = 'mjown:';
-  const VERSION = '1.8.1';
+  const VERSION = '1.8.2';
   const params = new URLSearchParams(location.search);
   const seatNo = Number(params.get('mjseat') || 0);
   const runId = params.get('mjrun') || '';
@@ -648,33 +648,7 @@
         <button id="mj-standby" class="primary">スタンバイ開始</button>
         <button id="mj-now" style="width:100%">今すぐ開始</button>
         <button id="mj-hide2" style="width:100%">パネルを閉じる</button>
-        <details>
-          <summary>詳細設定</summary>
-          <div class="row mjown-row">
-            <div><label>席数</label><input id="mj-seats" type="number" min="1" max="12" value="${cfg.seats}"></div>
-            <div><label>最初の席</label><input id="mj-start" type="time" value="${cfg.startTime}"></div>
-            <div><label>最後の席</label><input id="mj-end" type="time" value="${cfg.endTime}"></div>
-            <div><label>発売</label><input id="mj-release" type="time" value="${cfg.releaseTime}"></div>
-          </div>
-          <label class="mj-check"><input id="mj-autoframe" type="checkbox" checked> 枠取り用URLをその日の商品から自動取得</label>
-          <label>枠取り用URL（直カートリンク）</label>
-          <input id="mj-frame" value="${String(cfg.frameUrl).replace(/"/g, '&quot;')}">
-          <label>除外キーワード</label>
-          <input id="mj-exclude" value="${String(cfg.excludeKeywords).replace(/"/g, '&quot;')}">
-          <div class="row mjown-row">
-            <div><label>最大種類</label><input id="mj-kinds" type="number" min="1" max="4" value="${cfg.maxKinds}"></div>
-            <div><label>維持更新(分)</label><input id="mj-refresh" type="number" min="1" max="8" value="${cfg.refreshMinutes}"></div>
-          </div>
-          <label>買取価格（1行に1つ、例: Z072=5000）</label>
-          <textarea id="mj-buyback" rows="3">${cfg.buybackPrices || ''}</textarea>
-          <label>最低利益（円）</label>
-          <input id="mj-minprofit" type="number" value="${cfg.minProfit ?? 1000}">
-          <div class="row mjown-row">
-            <div><label>住所キーワード</label><input id="mj-address" value="${String(cfg.addressKeyword || '').replace(/"/g, '&quot;')}"></div>
-            <div><label>カード下4桁</label><input id="mj-card" inputmode="numeric" maxlength="4" value="${String(cfg.cardLast4 || '').replace(/"/g, '&quot;')}"></div>
-          </div>
-          <button id="mj-hide">パネルを閉じる</button>
-        </details>
+
       </div>
       <div id="mj-view-tower" style="display:none">
         <h2>司令塔</h2>
@@ -693,21 +667,21 @@
 
     const readForm = () => {
       const next = {
-        seats: Number(panel.querySelector('#mj-seats').value) || 8,
-        startTime: panel.querySelector('#mj-start').value || '11:04',
-        endTime: panel.querySelector('#mj-end').value || '11:17',
-        releaseTime: panel.querySelector('#mj-release').value || '12:00',
-        frameUrl: panel.querySelector('#mj-frame').value.trim(),
+        seats: config().seats || 8,
+        startTime: config().startTime || '11:04',
+        endTime: config().endTime || '11:17',
+        releaseTime: config().releaseTime || '12:00',
+        frameUrl: config().frameUrl,
         keywords: panel.querySelector('#mj-keywords').value.trim(),
-        excludeKeywords: panel.querySelector('#mj-exclude').value.trim(),
+        excludeKeywords: config().excludeKeywords || '',
         quantity: Number((panel.querySelector('input[name="mj-qty-radio"]:checked') || {}).value) || 3,
-        maxKinds: Number(panel.querySelector('#mj-kinds').value) || 4,
-        refreshMinutes: Number(panel.querySelector('#mj-refresh').value) || 4,
-        buybackPrices: panel.querySelector('#mj-buyback').value.trim(),
-        minProfit: Number(panel.querySelector('#mj-minprofit').value) || 0,
+        maxKinds: config().maxKinds || 4,
+        refreshMinutes: config().refreshMinutes || 4,
+        buybackPrices: config().buybackPrices || '',
+        minProfit: config().minProfit ?? 1000,
         buyAll: panel.querySelector('#mj-buyall').checked,
-        addressKeyword: panel.querySelector('#mj-address').value.trim(),
-        cardLast4: panel.querySelector('#mj-card').value.trim(),
+        addressKeyword: config().addressKeyword || '',
+        cardLast4: config().cardLast4 || '',
       };
       save('config', next);
       return next;
@@ -754,19 +728,15 @@
     panel.querySelector('#mj-change').addEventListener('click', showSettings);
     panel.querySelector('#mj-standby').addEventListener('click', async () => {
       readForm();
-      if (panel.querySelector('#mj-autoframe').checked) {
-        const auto = await autoFrameUrl();
-        if (auto) { panel.querySelector('#mj-frame').value = auto.url; readForm(); }
-      }
+      const auto = await autoFrameUrl();
+      if (auto) { const c = config(); c.frameUrl = auto.url; save('config', c); }
       startRun(false); startMonitor(); showTower(); refreshStatus();
       try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch (_) {}
     });
     panel.querySelector('#mj-now').addEventListener('click', async () => {
       readForm();
-      if (panel.querySelector('#mj-autoframe').checked) {
-        const auto = await autoFrameUrl();
-        if (auto) { panel.querySelector('#mj-frame').value = auto.url; readForm(); }
-      }
+      const auto = await autoFrameUrl();
+      if (auto) { const c = config(); c.frameUrl = auto.url; save('config', c); }
       startRun(true); startMonitor(); showTower(); refreshStatus(); });
     panel.querySelector('#mj-stop').addEventListener('click', () => {
       const run = load('run', {});
