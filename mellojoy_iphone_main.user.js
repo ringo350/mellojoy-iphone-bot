@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mellojoy iPhone 席取り補助（本体・8席）
 // @namespace    https://www.mellojoyjapan.com/
-// @version      1.13.0
+// @version      1.14.0
 // @description  iPhone / iPad Safari（Userscripts）用。席タブを時間差で開き、状態表示と12:00のカート投入を補助します。支払いは押しません。
 // @match        https://www.mellojoyjapan.com/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
   'use strict';
 
   const PREFIX = 'mjown:';
-  const VERSION = '1.13.0';
+  const VERSION = '1.14.0';
   const params = new URLSearchParams(location.search);
   const seatNo = Number(params.get('mjseat') || 0);
   const runId = params.get('mjrun') || '';
@@ -540,19 +540,52 @@
   }
 
   async function autoFrameUrl() {
+    let products;
     try {
       const res = await fetch('/products.json?limit=250', { credentials: 'same-origin', cache: 'no-store' });
+      if (!res.ok) return { error: `商品一覧を取得できませんでした（HTTP ${res.status}）` };
       const data = await res.json();
-      const products = data.products || [];
-      for (const product of products) {
-        for (const variant of product.variants || []) {
-          if (!variant.available) {
-            return { url: location.origin + '/cart/' + variant.id + ':1', name: product.title };
-          }
-        }
+      products = data.products || [];
+    } catch (_) {
+      return { error: '商品一覧を取得できませんでした（通信エラー）' };
+    }
+    // 売り切れ候補を集める（同じvariantの重複、handle無し、ID不正は除く）
+    const candidates = [];
+    const seen = new Set();
+    for (const product of products) {
+      if (!product || !product.handle) continue;
+      for (const variant of product.variants || []) {
+        if (variant.available) continue;
+        const id = String(variant.id || '');
+        if (!/^\d+$/.test(id) || seen.has(id)) continue;
+        seen.add(id);
+        candidates.push({ url: location.origin + '/cart/' + id + ':1', name: product.title || product.handle });
       }
-    } catch (_) {}
-    return null;
+    }
+    if (!candidates.length) return { error: '枠取り用に使える売り切れ商品が商品一覧にありませんでした' };
+    // 候補の直カートリンクが実際に生きているか順に確認し、死んでいたら次へ
+    let invalid = 0;
+    for (const candidate of candidates.slice(0, 12)) {
+      try {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), 8000) : null;
+        const res = await fetch(candidate.url, {
+          credentials: 'omit', cache: 'no-store', redirect: 'follow',
+          signal: controller ? controller.signal : undefined,
+        });
+        if (timer) clearTimeout(timer);
+        const text = await res.text();
+        const dead = /リンクはもう存在しておりません|リンクはもう存在しません|Something went wrong/i.test(text);
+        const queue = /お待ちください|順番待ち|予想待ち時間|まもなくチェックアウト|queue/i.test(text);
+        if (!dead && (res.status < 400 || queue)) {
+          return Object.assign({}, candidate, { checked: invalid + 1, invalid });
+        }
+        invalid++;
+      } catch (_) {
+        invalid++;
+      }
+    }
+    return { error: `枠取り用候補${Math.min(candidates.length, 12)}件を確認しましたが、すべて無効（リンク切れ／確認不可）でした`, invalid };
   }
 
   function startRun(immediate) {
@@ -637,12 +670,16 @@
       lines.push(`開いた席 ${openedCount} / ${cfg.seats}`);
       lines.push(`${cfg.releaseTime.split(':')[0]}時まで あと ${Math.floor(remainSec/3600)}:${String(Math.floor(remainSec%3600/60)).padStart(2,'0')}:${String(remainSec%60).padStart(2,'0')}`);
       lines.push(`キーワード: ${cfg.buyAll ? '絞り込まない' : cfg.keywords} / 1商品 ${cfg.quantity}個`);
-      lines.push(`枠取り用: ${cfg.frameUrl}`);
+      const frameStatus = load('frameStatus', null);
+      if (frameStatus && frameStatus.ok) lines.push(`枠取り用: ${frameStatus.name || ''} ${cfg.frameUrl}（有効確認済み）`);
+      else lines.push(`枠取り用: ${cfg.frameUrl}`);
       const sched = load('schedule', null);
       if (sched) lines.push(`席時刻: 並び検知 ETA約${sched.etaMinutes}分 → 中心 ${fmtTime(sched.center)} に再計算`);
       else lines.push('席時刻: 並び検知待ち（ETAが出たら再計算）');
       lines.push('このタブを表に出したまま、画面を消さないでください');
     }
+    const frameStatus0 = load('frameStatus', null);
+    if (frameStatus0 && !frameStatus0.ok) lines.push(`⚠ 枠取り用URL: ${frameStatus0.error}。席は開いていません。もう一度スタンバイを押すか、時間をおいて試してください`);
     lines.push(`時計補正: ${clockOffset() >= 0 ? '+' : ''}${(clockOffset()/1000).toFixed(1)}秒（店舗時刻 ${fmtTime(serverNow())}）`);
     lines.push(opener && Date.now() - opener.at < 10000
       ? `タブを開く係: 動作中（${opener.gm || '不明'}）`
@@ -797,18 +834,25 @@
     const showTower = () => { panel.querySelector('#mj-view-settings').style.display='none'; panel.querySelector('#mj-view-tower').style.display='block'; };
     const showSettings = () => { panel.querySelector('#mj-view-settings').style.display='block'; panel.querySelector('#mj-view-tower').style.display='none'; };
     panel.querySelector('#mj-change').addEventListener('click', showSettings);
+    const beginRun = async (immediate) => {
+      readForm();
+      const auto = await autoFrameUrl();
+      if (!auto || !auto.url) {
+        save('frameStatus', { ok: false, error: (auto && auto.error) || '枠取り用URLを取得できませんでした', at: Date.now() });
+        showTower(); refreshStatus();
+        return false;
+      }
+      const c = config(); c.frameUrl = auto.url; save('config', c);
+      save('frameStatus', { ok: true, url: auto.url, name: auto.name, checked: auto.checked, invalid: auto.invalid, at: Date.now() });
+      startRun(immediate); startMonitor(); showTower(); refreshStatus();
+      return true;
+    };
     panel.querySelector('#mj-standby').addEventListener('click', async () => {
-      readForm();
-      const auto = await autoFrameUrl();
-      if (auto) { const c = config(); c.frameUrl = auto.url; save('config', c); }
-      startRun(false); startMonitor(); showTower(); refreshStatus();
-      try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch (_) {}
+      if (await beginRun(false)) {
+        try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch (_) {}
+      }
     });
-    panel.querySelector('#mj-now').addEventListener('click', async () => {
-      readForm();
-      const auto = await autoFrameUrl();
-      if (auto) { const c = config(); c.frameUrl = auto.url; save('config', c); }
-      startRun(true); startMonitor(); showTower(); refreshStatus(); });
+    panel.querySelector('#mj-now').addEventListener('click', async () => { await beginRun(true); });
     panel.querySelector('#mj-stop').addEventListener('click', () => {
       const run = load('run', {});
       save('run', Object.assign({}, run, { active: false, stoppedAt: Date.now() }));
