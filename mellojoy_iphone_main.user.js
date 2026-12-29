@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mellojoy iPhone 席取り補助（本体・8席）
 // @namespace    https://www.mellojoyjapan.com/
-// @version      1.19.0
+// @version      1.20.0
 // @description  iPhone / iPad Safari（Userscripts）用。席タブを時間差で開き、状態表示と12:00のカート投入を補助します。支払いは押しません。
 // @match        https://www.mellojoyjapan.com/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
   'use strict';
 
   const PREFIX = 'mjown:';
-  const VERSION = '1.19.0';
+  const VERSION = '1.20.0';
   const params = new URLSearchParams(location.search);
   // Shopifyのリダイレクトで mjseat/mjrun が消えても、同じタブでは席タブのままにする。
   // これをしないと席タブが操作パネル化し、openerも増えて窓が増殖する。
@@ -284,28 +284,33 @@
     const style = document.createElement('style');
     style.id = 'mjown-style';
     style.textContent = `
-      #mjown-panel{position:fixed;inset:0;z-index:2147483647;background:#F7F2FF;color:#35244A;padding:34px 22px 90px;font:16px/1.55 "Hiragino Maru Gothic ProN","Hiragino Sans",-apple-system,sans-serif;overflow:auto;box-sizing:border-box;text-align:left}
-      #mjown-panel h2{font-size:27px;line-height:1.3;margin:10px 0 2px;font-weight:800;letter-spacing:.04em}
-      #mjown-panel .mj-version{display:inline-block;font-size:14px;font-weight:800;color:#5E3FA3;background:#EDE4FF;border-radius:999px;padding:3px 12px;margin-bottom:22px}
-      #mjown-panel label{display:block;margin:16px 0 6px;color:#5B4A72;font-size:15px;font-weight:700;text-align:left}
-      #mjown-panel input,#mjown-panel textarea{width:100%;box-sizing:border-box;border:2px solid #D9C8F2;border-radius:16px;padding:13px;font-size:16px;background:#fff;color:#35244A}
-      #mjown-panel textarea{min-height:96px}
-      #mjown-panel .row{display:flex;gap:8px}.mjown-row>*{flex:1}
-      #mjown-panel button{border:2px solid #35244A;border-radius:999px;padding:13px 20px;margin-top:12px;font-weight:800;font-size:16px;background:#fff;color:#35244A}
-      #mjown-panel button.primary{background:#7C5CBF;color:#fff;border-color:#7C5CBF;width:100%;font-size:18px;padding:16px 20px}
-      #mjown-panel button.danger{background:transparent;color:inherit;border-color:currentColor}
-      #mjown-panel .mj-check{display:flex;align-items:center;gap:10px;font-size:16px}
-      #mjown-panel .mj-check input{width:26px;height:26px;accent-color:#7C5CBF}
-      #mjown-panel .mj-qty{display:flex;justify-content:flex-start;gap:26px;font-size:17px;margin:8px 0 18px}
-      #mjown-panel .mj-qty label{display:flex;align-items:center;gap:7px;margin:0}
-      #mjown-panel .mj-qty input{width:24px;height:24px;accent-color:#7C5CBF}
-      #mjown-panel details{text-align:left;margin-top:22px;background:#EDE4FF;border-radius:16px;padding:12px}
-      #mjown-panel summary{font-weight:700}
-      #mjown-status{white-space:pre-wrap;text-align:left;font-size:16px;line-height:1.7;margin:22px 0}
-      #mjown-eta-list{text-align:left;font-size:13px}
-      #mjown-seat{position:fixed;inset:0;z-index:2147483647;background:radial-gradient(circle at 50% 36%,#FBF8FF,#E4D6FF 72%);color:#35244A;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;font:700 34px "Hiragino Maru Gothic ProN","Hiragino Sans",-apple-system,sans-serif;pointer-events:none;text-align:center;padding:20px;box-sizing:border-box}
-      #mjown-seat.ready{background:linear-gradient(90deg,#D8C6FF,#B79CED);color:#2E1A47;inset:auto;top:0;left:0;right:0;height:96px;font-size:32px;flex-direction:column;justify-content:center} #mjown-seat small{font-size:15px;font-weight:700;opacity:.92}
-      body.mjown-ready{box-shadow:inset 0 0 0 8px #B79CED}
+      #mjown-panel,#mjown-seat,#mjown-fab{color-scheme:only light !important;forced-color-adjust:none !important}
+      #mjown-panel{position:fixed !important;inset:0 !important;z-index:2147483647 !important;background:radial-gradient(circle at 12% 8%,rgba(220,198,255,.50) 0 54px,rgba(220,198,255,0) 55px),radial-gradient(circle at 92% 18%,rgba(233,216,255,.65) 0 38px,rgba(233,216,255,0) 39px),linear-gradient(165deg,#FFFFFF 0%,#F6EEFF 38%,#E9D8FF 72%,#DCC6FF 100%) !important;background-color:#F6EEFF !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;padding:30px 18px 90px !important;font:16px/1.55 "Hiragino Maru Gothic ProN","Hiragino Sans",-apple-system,sans-serif !important;overflow:auto !important;box-sizing:border-box !important;text-align:left !important}
+      #mjown-panel #mj-view-settings,#mjown-panel #mj-view-tower{background:rgba(255,255,255,.94) !important;background-color:rgba(255,255,255,.94) !important;border:2px solid #EFE3FF !important;border-radius:30px !important;padding:22px 20px 24px !important;box-shadow:0 14px 34px rgba(155,111,224,.18) !important;box-sizing:border-box !important}
+      #mjown-panel h2{font-size:27px !important;line-height:1.3 !important;margin:4px 0 4px !important;font-weight:800 !important;letter-spacing:.03em !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important}
+      #mjown-panel .mj-version{display:inline-block !important;font-size:14px !important;font-weight:800 !important;color:#7A4FB5 !important;-webkit-text-fill-color:#7A4FB5 !important;background:#EFE3FF !important;background-color:#EFE3FF !important;border-radius:999px !important;padding:4px 13px !important;margin-bottom:18px !important;box-shadow:inset 0 0 0 1px #DCC6FF !important}
+      #mjown-panel label{display:block !important;margin:16px 0 7px !important;color:#65467F !important;-webkit-text-fill-color:#65467F !important;font-size:15px !important;font-weight:700 !important;text-align:left !important}
+      #mjown-panel input,#mjown-panel textarea{width:100% !important;box-sizing:border-box !important;border:2px solid #D8BFFF !important;border-radius:20px !important;padding:13px 15px !important;font-size:16px !important;font-family:"Hiragino Maru Gothic ProN","Hiragino Sans",-apple-system,sans-serif !important;background:#FFFFFF !important;background-color:#FFFFFF !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;caret-color:#9B6FE0 !important;box-shadow:0 5px 14px rgba(155,111,224,.13) !important;opacity:1 !important}
+      #mjown-panel input::placeholder,#mjown-panel textarea::placeholder{color:#A58BC0 !important;-webkit-text-fill-color:#A58BC0 !important;opacity:1 !important}
+      #mjown-panel textarea{min-height:96px !important}
+      #mjown-panel .row{display:flex !important;gap:8px !important}.mjown-row>*{flex:1 !important}
+      #mjown-panel button{border:2px solid #C9A8F5 !important;border-radius:999px !important;padding:13px 20px !important;margin-top:12px !important;font-family:"Hiragino Maru Gothic ProN","Hiragino Sans",-apple-system,sans-serif !important;font-weight:800 !important;font-size:16px !important;background:#FFFFFF !important;background-color:#FFFFFF !important;color:#5E3A8C !important;-webkit-text-fill-color:#5E3A8C !important;box-shadow:0 6px 16px rgba(155,111,224,.16) !important;opacity:1 !important}
+      #mjown-panel button.primary{background:linear-gradient(135deg,#C39BFA,#9B6FE0) !important;background-color:#A87FE8 !important;color:#FFFFFF !important;-webkit-text-fill-color:#FFFFFF !important;border-color:#B388F5 !important;width:100% !important;font-size:18px !important;padding:16px 20px !important;box-shadow:0 10px 22px rgba(155,111,224,.34) !important}
+      #mjown-panel button.danger{background:#FFF4FA !important;background-color:#FFF4FA !important;color:#A63D6E !important;-webkit-text-fill-color:#A63D6E !important;border-color:#E8A9C6 !important}
+      #mjown-panel button:disabled{opacity:.72 !important}
+      #mjown-panel .mj-check{display:flex !important;align-items:center !important;gap:10px !important;font-size:16px !important}
+      #mjown-panel .mj-check input{width:26px !important;height:26px !important;accent-color:#9B6FE0 !important;background:#FFFFFF !important;background-color:#FFFFFF !important;box-shadow:none !important}
+      #mjown-panel .mj-qty{display:flex !important;justify-content:flex-start !important;gap:26px !important;font-size:17px !important;margin:8px 0 18px !important}
+      #mjown-panel .mj-qty label{display:flex !important;align-items:center !important;gap:7px !important;margin:0 !important}
+      #mjown-panel .mj-qty input{width:24px !important;height:24px !important;accent-color:#9B6FE0 !important;background:#FFFFFF !important;background-color:#FFFFFF !important;box-shadow:none !important}
+      #mjown-panel details{text-align:left !important;margin-top:22px !important;background:#F8F2FF !important;background-color:#F8F2FF !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;border-radius:20px !important;padding:12px !important}
+      #mjown-panel summary{font-weight:700 !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important}
+      #mjown-status{white-space:pre-wrap !important;text-align:left !important;font-size:16px !important;line-height:1.7 !important;margin:18px 0 !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important}
+      #mjown-eta-list{text-align:left !important;font-size:13px !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important}
+      #mjown-seat{position:fixed !important;inset:0 !important;z-index:2147483647 !important;background:radial-gradient(circle at 50% 34%,rgba(255,255,255,.9),rgba(255,255,255,0) 42%),linear-gradient(165deg,#FFFFFF,#F6EEFF 42%,#E9D8FF 76%,#DCC6FF) !important;background-color:#F6EEFF !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;display:flex !important;flex-direction:column !important;align-items:center !important;justify-content:center !important;gap:16px !important;font:700 34px "Hiragino Maru Gothic ProN","Hiragino Sans",-apple-system,sans-serif !important;pointer-events:none !important;text-align:center !important;padding:20px !important;box-sizing:border-box !important}
+      #mjown-seat.ready{background:linear-gradient(90deg,#D3B3FF,#B388F5) !important;background-color:#B388F5 !important;color:#35184F !important;-webkit-text-fill-color:#35184F !important;inset:auto !important;top:0 !important;left:0 !important;right:0 !important;height:96px !important;font-size:32px !important;flex-direction:column !important;justify-content:center !important;border-bottom:3px solid rgba(255,255,255,.85) !important;box-shadow:0 8px 22px rgba(139,92,196,.30) !important}
+      #mjown-seat small{font-size:15px !important;font-weight:700 !important;opacity:.95 !important;color:inherit !important;-webkit-text-fill-color:inherit !important}
+      body.mjown-ready{box-shadow:inset 0 0 0 8px #B388F5 !important}
     `;
     (document.head || document.documentElement).appendChild(style);
   }
@@ -436,11 +441,11 @@
       // タブ一覧でも分かるようタイトルも決済OK表記にする。
       // それ以外（順番待ち等）は全画面で番号表示。設定パネルはウィンドウ側に出さない。
       el.style.cssText = ready
-        ? 'position:fixed;top:0;left:0;right:0;height:96px;z-index:2147483647;background:linear-gradient(90deg,#D8C6FF,#B79CED);color:#2E1A47;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font:900 32px/1.2 "Hiragino Maru Gothic ProN","Hiragino Sans",-apple-system,sans-serif;pointer-events:none;text-align:center;padding:8px 12px;box-sizing:border-box;visibility:visible;opacity:1'
-        : 'position:fixed;inset:0;z-index:2147483647;background:radial-gradient(circle at 50% 36%,#FBF8FF,#E4D6FF 72%);color:#35244A;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;font:700 34px "Hiragino Maru Gothic ProN","Hiragino Sans",-apple-system,sans-serif;pointer-events:none;text-align:center;padding:20px;box-sizing:border-box;visibility:visible;opacity:1';
+        ? 'position:fixed !important;top:0 !important;left:0 !important;right:0 !important;height:96px !important;z-index:2147483647 !important;color-scheme:only light !important;background:linear-gradient(90deg,#D3B3FF,#B388F5) !important;background-color:#B388F5 !important;color:#35184F !important;-webkit-text-fill-color:#35184F !important;display:flex !important;flex-direction:column !important;align-items:center !important;justify-content:center !important;gap:2px !important;font:900 32px/1.2 "Hiragino Maru Gothic ProN","Hiragino Sans",-apple-system,sans-serif !important;pointer-events:none !important;text-align:center !important;padding:8px 12px !important;box-sizing:border-box !important;border-bottom:3px solid rgba(255,255,255,.85) !important;box-shadow:0 8px 22px rgba(139,92,196,.30) !important;visibility:visible !important;opacity:1 !important'
+        : 'position:fixed !important;inset:0 !important;z-index:2147483647 !important;color-scheme:only light !important;background:radial-gradient(circle at 50% 34%,rgba(255,255,255,.9),rgba(255,255,255,0) 42%),linear-gradient(165deg,#FFFFFF,#F6EEFF 42%,#E9D8FF 76%,#DCC6FF) !important;background-color:#F6EEFF !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;display:flex !important;flex-direction:column !important;align-items:center !important;justify-content:center !important;gap:16px !important;font:700 34px "Hiragino Maru Gothic ProN","Hiragino Sans",-apple-system,sans-serif !important;pointer-events:none !important;text-align:center !important;padding:20px !important;box-sizing:border-box !important;visibility:visible !important;opacity:1 !important';
       el.innerHTML = ready
         ? `<div>▶ 決済OK　No.${seatNo}</div><small style="font-size:18px;font-weight:800">決済できるウィンドウ: ${payableSeats().map((n) => 'No.' + n).join('・')}</small>`
-        : `<div style="width:154px;height:154px;border:4px solid #8B6CC1;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px"><small style="font-size:15px;letter-spacing:.18em">WINDOW</small><div style="font-size:56px;line-height:1">No.${seatNo}</div></div><small>待機中 — このタブはそのままにしてください</small><small>${STATE_LABEL[state] || state}</small>`;
+        : `<div style="width:164px;height:164px;border:4px solid #B388F5;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:rgba(255,255,255,.96);background-color:rgba(255,255,255,.96);color:#43265F;-webkit-text-fill-color:#43265F;box-shadow:0 16px 34px rgba(139,92,196,.24)"><small style="font-size:15px;letter-spacing:.18em">WINDOW</small><div style="font-size:56px;line-height:1">No.${seatNo}</div></div><small>待機中 — このタブはそのままにしてください</small><small>${STATE_LABEL[state] || state}</small>`;
       document.body && document.body.classList.toggle('mjown-ready', !!ready);
       const title = ready ? `【決済OK】No.${seatNo}` : `No.${seatNo} ${STATE_LABEL[state] || state}`;
       if (document.title !== title) document.title = title;
@@ -1006,6 +1011,11 @@
     const cfg = config();
     const panel = document.createElement('div');
     panel.id = 'mjown-panel';
+    panel.style.setProperty('color-scheme', 'only light', 'important');
+    panel.style.setProperty('background', 'radial-gradient(circle at 12% 8%,rgba(220,198,255,.50) 0 54px,rgba(220,198,255,0) 55px),radial-gradient(circle at 92% 18%,rgba(233,216,255,.65) 0 38px,rgba(233,216,255,0) 39px),linear-gradient(165deg,#FFFFFF 0%,#F6EEFF 38%,#E9D8FF 72%,#DCC6FF 100%)', 'important');
+    panel.style.setProperty('background-color', '#F6EEFF', 'important');
+    panel.style.setProperty('color', '#43265F', 'important');
+    panel.style.setProperty('-webkit-text-fill-color', '#43265F', 'important');
     panel.innerHTML = `
       <div id="mj-view-settings">
         <h2>購入サポート（iPhone）</h2>
@@ -1013,7 +1023,7 @@
         <div id="mj-update"></div>
         <label>買う商品のキーワード（改行か「、」で区切る。どれか1つでも含む商品を買う）</label>
         <textarea id="mj-keywords" rows="3">${cfg.keywords}</textarea>
-        <div id="mj-keyword-note" style="text-align:left;background:#EDE4FF;border-radius:16px;padding:10px 12px;margin-top:8px;font-size:14px;line-height:1.5">キーワード・絞り込み・個数の変更は自動保存されます。再スタートは不要です（ウィンドウはそのまま）。入場リンクを変えた場合だけ再スタートが必要です。</div>
+        <div id="mj-keyword-note" style="text-align:left;background:#F8F2FF !important;background-color:#F8F2FF !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;border-radius:20px;padding:12px 14px;margin-top:8px;font-size:14px;line-height:1.5">キーワード・絞り込み・個数の変更は自動保存されます。再スタートは不要です（ウィンドウはそのまま）。入場リンクを変えた場合だけ再スタートが必要です。</div>
         <div id="mj-save-status" style="text-align:left;font-size:13px;min-height:20px;margin-top:4px"></div>
         <label class="mj-check"><input id="mj-buyall" type="checkbox" ${cfg.buyAll ? 'checked' : ''}> 絞り込まない（出た商品を全部買う）</label>
         <label>1商品あたりの個数</label>
@@ -1021,8 +1031,8 @@
           ${[1,2,3].map(n=>`<label><input type="radio" name="mj-qty-radio" value="${n}" ${cfg.quantity===n?'checked':''}> ${n}個</label>`).join('')}
         </div>
         <label>入場リンク（手動・空なら自動取得）</label>
-        <input id="mj-frameurl" type="url" inputmode="url" placeholder="https://www.mellojoyjapan.com/cart/○○:1" value="${String(cfg.manualFrameUrl || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')}" style="width:100%;box-sizing:border-box;padding:12px;border-radius:16px;border:2px solid #D9C8F2;margin-bottom:14px;font-size:15px">
-        <div id="mj-start-status" style="display:none;text-align:center;font-weight:800;font-size:20px;line-height:1.4;background:#EDE4FF;border-radius:999px;padding:14px 12px;margin-bottom:12px"></div>
+        <input id="mj-frameurl" type="url" inputmode="url" placeholder="https://www.mellojoyjapan.com/cart/○○:1" value="${String(cfg.manualFrameUrl || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')}" style="width:100%;box-sizing:border-box;padding:13px 15px;border-radius:20px;border:2px solid #D8BFFF;background:#FFFFFF !important;background-color:#FFFFFF !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;margin-bottom:14px;font-size:15px">
+        <div id="mj-start-status" style="display:none;text-align:center;font-weight:800;font-size:20px;line-height:1.4;background:#F8F2FF !important;background-color:#F8F2FF !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;border-radius:999px;padding:14px 12px;margin-bottom:12px"></div>
         <button id="mj-standby" class="primary">待機をスタート</button>
         <button id="mj-now" style="width:100%">いますぐスタート</button>
         <button id="mj-return-tower" style="width:100%">メイン画面へ</button>
@@ -1030,8 +1040,8 @@
 
       </div>
       <div id="mj-view-tower" style="display:none">
-        <div id="mj-banner" style="background:rgba(255,255,255,.55);color:#35244A;border-radius:999px;padding:14px 12px;text-align:center;font-weight:800;font-size:21px;margin-bottom:10px">決済OKのウィンドウは12時以降に表示</div>
-        <div id="mj-start-progress" style="display:none;background:#DCCBFF;color:#35244A;border-radius:999px;padding:16px 12px;text-align:center;font-weight:900;font-size:23px;line-height:1.4;margin-bottom:10px"></div>
+        <div id="mj-banner" style="background:rgba(255,255,255,.96) !important;background-color:rgba(255,255,255,.96) !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;border-radius:999px;padding:14px 12px;text-align:center;font-weight:800;font-size:21px;margin-bottom:10px;box-shadow:0 8px 20px rgba(139,92,196,.18)">決済OKのウィンドウは12時以降に表示</div>
+        <div id="mj-start-progress" style="display:none;background:#E4CCFF !important;background-color:#E4CCFF !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;border-radius:999px;padding:16px 12px;text-align:center;font-weight:900;font-size:23px;line-height:1.4;margin-bottom:10px;box-shadow:0 8px 20px rgba(139,92,196,.18)"></div>
         <h2>メイン画面</h2>
         <div class="mj-version">v${VERSION}</div>
         <div id="mjown-status"></div>
@@ -1074,13 +1084,13 @@
       if (!el) return;
       const cfg2 = config();
       const run2 = load('run', null);
-      const color = { queue: '#9B7ED9', checkout: '#5E3FA3', cart: '#6D4C9F', stock: '#A63D6E', done: '#4C2A85', soldout: '#7C5CBF', closed: '#8A7FA3', captcha: '#A63D6E' };
+      const color = { queue: '#B388F5', checkout: '#7A4FB5', cart: '#9B6FE0', stock: '#C65D8F', done: '#5E3A8C', soldout: '#A87FE8', closed: '#B8A6CC', captcha: '#C65D8F' };
       const label = { queue: 'QUEUE', checkout: 'CHECKOUT', cart: 'CART', stock: 'STOCK', done: 'THANKS', soldout: 'CHECKOUT', closed: 'UNKNOWN', captcha: 'UNKNOWN', page: 'UNKNOWN' };
       let html = '<div style="font-weight:800;margin-top:10px">ウィンドウ別ETA</div>';
       for (let seat = 1; seat <= cfg2.seats; seat++) {
         const info = load('seat:' + seat, null);
         if (!info || (run2 && info.runId !== run2.id)) {
-          html += `<div style="padding:6px 8px;border-left:5px solid #8A7FA3;border-radius:10px;margin-top:5px;background:rgba(255,255,255,.45)">No.${seat} UNKNOWN / ETA未取得</div>`;
+          html += `<div style="padding:6px 8px;border-left:5px solid #B8A6CC;border-radius:16px;margin-top:6px;background:rgba(255,255,255,.96);background-color:rgba(255,255,255,.96);color:#43265F;-webkit-text-fill-color:#43265F;padding:8px 10px">No.${seat} UNKNOWN / ETA未取得</div>`;
           continue;
         }
         const eta = info.eta;
@@ -1096,7 +1106,7 @@
         const sessionText = info.sessionSuspect ? ` / ⚠異常疑い: ${info.sessionSuspect}` : (info.health === 'cleared-unconfirmed' ? ' / 異常解除（未確認）' : '');
         const histText = info.abnormalHistory && info.abnormalHistory.length ? ` / 異常履歴${info.abnormalHistory.length}件` : '';
         const timesText = ` / 最終確認 ${fmtTime(info.lastSeenAt || info.at)} / 最終正常 ${fmtTime(info.lastNormalAt)} / 最終通信成功 ${info.lastCommOkAt ? fmtTime(info.lastCommOkAt) : '未確認'}`;
-        html += `<div style="padding:6px 8px;border-left:5px solid ${color[info.state] || '#8A7FA3'};border-radius:10px;margin-top:5px;background:rgba(255,255,255,.45)">No.${seat} ${label[info.state] || 'UNKNOWN'} / ${etaText}${errorText}${stale}${sessionText}${histText}${timesText}</div>`;
+        html += `<div style="padding:6px 8px;border-left:5px solid ${color[info.state] || '#B8A6CC'};border-radius:16px;margin-top:6px;background:rgba(255,255,255,.96);background-color:rgba(255,255,255,.96);color:#43265F;-webkit-text-fill-color:#43265F;padding:8px 10px">No.${seat} ${label[info.state] || 'UNKNOWN'} / ${etaText}${errorText}${stale}${sessionText}${histText}${timesText}</div>`;
       }
       el.innerHTML = html;
     }
@@ -1112,8 +1122,11 @@
         box.textContent = progText;
         box.style.display = progText ? 'block' : 'none';
         if (big && progText) {
-          box.style.background = prog && prog.phase === 'done' ? '#7C5CBF' : prog && prog.phase === 'error' ? '#A63D6E' : '#DCCBFF';
-          box.style.color = prog && (prog.phase === 'done' || prog.phase === 'error') ? '#FFFFFF' : '#35244A';
+          box.style.setProperty('background', prog && prog.phase === 'done' ? 'linear-gradient(135deg,#C39BFA,#9B6FE0)' : prog && prog.phase === 'error' ? '#C65D8F' : '#EFE3FF', 'important');
+          box.style.setProperty('background-color', prog && prog.phase === 'done' ? '#A87FE8' : prog && prog.phase === 'error' ? '#C65D8F' : '#EFE3FF', 'important');
+          const progColor = prog && (prog.phase === 'done' || prog.phase === 'error') ? '#FFFFFF' : '#43265F';
+          box.style.setProperty('color', progColor, 'important');
+          box.style.setProperty('-webkit-text-fill-color', progColor, 'important');
         }
       });
       const runNow = load('run', null);
@@ -1133,21 +1146,24 @@
         if (payable.length) {
           // メイン画面の上部に決済OKのウィンドウ番号を大きく出す
           banner.textContent = `▶ 決済OK　${payable.map((n) => 'No.' + n).join('・')}`;
-          banner.style.cssText = 'background:linear-gradient(90deg,#D8C6FF,#B79CED);color:#2E1A47;border-radius:999px;padding:20px 12px;text-align:center;font-weight:900;font-size:40px;line-height:1.3;margin-bottom:10px';
+          banner.style.cssText = 'background:linear-gradient(90deg,#D3B3FF,#B388F5) !important;background-color:#B388F5 !important;color:#35184F !important;-webkit-text-fill-color:#35184F !important;border-radius:999px;padding:20px 12px;text-align:center;font-weight:900;font-size:40px;line-height:1.3;margin-bottom:10px;box-shadow:0 10px 24px rgba(139,92,196,.28)';
         } else if (runNow && serverNow() >= releaseAt) {
           banner.textContent = '決済OKのウィンドウ: まだありません';
-          banner.style.cssText = 'background:rgba(255,255,255,.55);color:#35244A;border-radius:999px;padding:16px 12px;text-align:center;font-weight:900;font-size:26px;line-height:1.35;margin-bottom:10px';
+          banner.style.cssText = 'background:rgba(255,255,255,.96) !important;background-color:rgba(255,255,255,.96) !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;border-radius:999px;padding:16px 12px;text-align:center;font-weight:900;font-size:26px;line-height:1.35;margin-bottom:10px;box-shadow:0 8px 20px rgba(139,92,196,.18)';
         } else {
           banner.textContent = '決済OKのウィンドウは12時以降に表示';
-          banner.style.cssText = 'background:rgba(255,255,255,.55);color:#35244A;border-radius:999px;padding:14px 12px;text-align:center;font-weight:800;font-size:21px;line-height:1.35;margin-bottom:10px';
+          banner.style.cssText = 'background:rgba(255,255,255,.96) !important;background-color:rgba(255,255,255,.96) !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;border-radius:999px;padding:14px 12px;text-align:center;font-weight:800;font-size:21px;line-height:1.35;margin-bottom:10px;box-shadow:0 8px 20px rgba(139,92,196,.18)';
         }
       }
       renderEtaList();
     };
     const showTower = () => {
-      // メイン画面は濃色、設定画面は淡色にする。
-      panel.style.background = 'linear-gradient(180deg,#F3ECFF,#E4D6FF)';
-      panel.style.color = '#35244A';
+      // メイン画面も設定画面と同じ明るいペールパープルにする。
+      panel.style.setProperty('background', 'radial-gradient(circle at 12% 8%,rgba(220,198,255,.50) 0 54px,rgba(220,198,255,0) 55px),radial-gradient(circle at 92% 18%,rgba(233,216,255,.65) 0 38px,rgba(233,216,255,0) 39px),linear-gradient(165deg,#FFFFFF 0%,#F6EEFF 38%,#E9D8FF 72%,#DCC6FF 100%)', 'important');
+      panel.style.setProperty('background-color', '#F6EEFF', 'important');
+      panel.style.setProperty('color', '#43265F', 'important');
+      panel.style.setProperty('-webkit-text-fill-color', '#43265F', 'important');
+      panel.style.setProperty('color-scheme', 'only light', 'important');
       panel.querySelector('#mj-view-settings').style.display='none';
       panel.querySelector('#mj-view-tower').style.display='block';
       refreshStatus();
@@ -1158,8 +1174,11 @@
       panel.querySelector('#mj-buyall').checked = !!c.buyAll;
       panel.querySelector('#mj-frameurl').value = c.manualFrameUrl || '';
       panel.querySelectorAll('input[name="mj-qty-radio"]').forEach((r) => { r.checked = Number(r.value) === Number(c.quantity); });
-      panel.style.background = '';
-      panel.style.color = '';
+      panel.style.removeProperty('background');
+      panel.style.removeProperty('background-color');
+      panel.style.removeProperty('color');
+      panel.style.removeProperty('-webkit-text-fill-color');
+      panel.style.removeProperty('color-scheme');
       panel.querySelector('#mj-view-settings').style.display='block';
       panel.querySelector('#mj-view-tower').style.display='none';
       refreshStatus();
@@ -1298,7 +1317,7 @@
         fab = document.createElement('button');
         fab.id = 'mjown-fab';
         fab.textContent = 'メイン画面 v' + VERSION;
-        fab.style.cssText = 'position:fixed;right:12px;bottom:90px;z-index:2147483647;background:#EDE4FF;color:#4C2A85;border:2px solid #9B7ED9;border-radius:999px;padding:12px 16px;font:800 14px "Hiragino Maru Gothic ProN","Hiragino Sans",-apple-system,sans-serif;box-shadow:0 4px 16px rgba(76,42,133,.28)';
+        fab.style.cssText = 'position:fixed !important;right:12px !important;bottom:90px !important;z-index:2147483647 !important;color-scheme:only light !important;background:rgba(255,255,255,.92) !important;background-color:rgba(255,255,255,.92) !important;color:#5E3A8C !important;-webkit-text-fill-color:#5E3A8C !important;border:2px solid #C9A8F5 !important;border-radius:999px !important;padding:12px 16px !important;font:800 14px "Hiragino Maru Gothic ProN","Hiragino Sans",-apple-system,sans-serif !important;box-shadow:0 8px 20px rgba(139,92,196,.26) !important';
         fab.addEventListener('click', () => { panel.style.display = 'block'; fab.remove(); });
         document.body.appendChild(fab);
       }
@@ -1314,7 +1333,7 @@
         const m = t.match(/@version\s+([0-9.]+)/);
         const el = panel.querySelector('#mj-update');
         if (m && el && m[1] !== VERSION) {
-          el.innerHTML = '<a href="https://raw.githubusercontent.com/ringo350/mellojoy-iphone-bot/main/mellojoy_iphone_main.user.js" style="display:block;background:#7C5CBF;color:#FFFFFF;font-weight:800;border-radius:999px;padding:13px 16px;margin-bottom:14px;text-decoration:none;text-align:center">新しい v' + m[1] + ' があります。タップして更新</a>';
+          el.innerHTML = '<a href="https://raw.githubusercontent.com/ringo350/mellojoy-iphone-bot/main/mellojoy_iphone_main.user.js" style="display:block;background:linear-gradient(135deg,#C39BFA,#9B6FE0) !important;background-color:#A87FE8 !important;color:#FFFFFF !important;-webkit-text-fill-color:#FFFFFF !important;font-weight:800;border-radius:999px;padding:13px 16px;margin-bottom:14px;text-decoration:none;text-align:center;box-shadow:0 8px 20px rgba(139,92,196,.28)">新しい v' + m[1] + ' があります。タップして更新</a>';
         }
       }).catch(() => {});
     syncClock().then(refreshStatus);
