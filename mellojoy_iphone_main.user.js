@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mellojoy iPhone 席取り補助（本体・8席）
 // @namespace    https://www.mellojoyjapan.com/
-// @version      1.14.0
+// @version      1.15.0
 // @description  iPhone / iPad Safari（Userscripts）用。席タブを時間差で開き、状態表示と12:00のカート投入を補助します。支払いは押しません。
 // @match        https://www.mellojoyjapan.com/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
   'use strict';
 
   const PREFIX = 'mjown:';
-  const VERSION = '1.14.0';
+  const VERSION = '1.15.0';
   const params = new URLSearchParams(location.search);
   const seatNo = Number(params.get('mjseat') || 0);
   const runId = params.get('mjrun') || '';
@@ -23,10 +23,11 @@
 
   const DEFAULTS = {
     seats: 8,
-    startTime: '11:04',
-    endTime: '11:17',
+    startTime: '11:01',
+    endTime: '11:09',
     releaseTime: '12:00',
     frameUrl: 'https://www.mellojoyjapan.com/cart/50407719010544:1',
+    manualFrameUrl: '',
     keywords: 'Z087,A039,Z072',
     excludeKeywords: '',
     quantity: 3,
@@ -51,7 +52,15 @@
     try { localStorage.setItem(PREFIX + key, JSON.stringify(value)); } catch (_) {}
   }
   function config() {
-    return Object.assign({}, DEFAULTS, load('config', {}));
+    // 席時刻は11:01〜11:09固定（旧設定が残っていても上書き）
+    return Object.assign({}, DEFAULTS, load('config', {}), { startTime: '11:01', endTime: '11:09' });
+  }
+
+  function clearRunState() {
+    ['run','monitor','schedule','frameStatus'].forEach(k => localStorage.removeItem(PREFIX + k));
+    for (let seat = 1; seat <= 12; seat++) {
+      ['seat:','open:','opened:','eta:'].forEach(k => localStorage.removeItem(PREFIX + k + seat));
+    }
   }
   function todayAt(hhmm) {
     const [h, m] = String(hhmm || '12:00').split(':').map(Number);
@@ -549,7 +558,14 @@
     } catch (_) {
       return { error: '商品一覧を取得できませんでした（通信エラー）' };
     }
-    // 売り切れ候補を集める（同じvariantの重複、handle無し、ID不正は除く）
+    // トップページに出ている商品を優先する（handleの出現順）
+    let topOrder = new Map();
+    try {
+      const res = await fetch('/', { credentials: 'same-origin', cache: 'no-store' });
+      const html = await res.text();
+      const handles = [...html.matchAll(/\/products\/([a-z0-9][a-z0-9\-]*)/gi)].map(m => m[1]);
+      handles.forEach((h, i) => { if (!topOrder.has(h)) topOrder.set(h, i); });
+    } catch (_) {}
     const candidates = [];
     const seen = new Set();
     for (const product of products) {
@@ -559,13 +575,25 @@
         const id = String(variant.id || '');
         if (!/^\d+$/.test(id) || seen.has(id)) continue;
         seen.add(id);
-        candidates.push({ url: location.origin + '/cart/' + id + ':1', name: product.title || product.handle });
+        candidates.push({ url: location.origin + '/cart/' + id + ':1', name: product.title || product.handle, handle: product.handle, variantId: id, top: topOrder.has(product.handle) ? topOrder.get(product.handle) : 9999 });
       }
     }
+    candidates.sort((a, b) => a.top - b.top);
     if (!candidates.length) return { error: '枠取り用に使える売り切れ商品が商品一覧にありませんでした' };
-    // 候補の直カートリンクが実際に生きているか順に確認し、死んでいたら次へ
     let invalid = 0;
     for (const candidate of candidates.slice(0, 12)) {
+      // まず商品ページJSONでvariant実在を確認（直カート確認が403等で落ちても拾える）
+      try {
+        const res = await fetch('/products/' + encodeURIComponent(candidate.handle) + '.js', { credentials: 'same-origin', cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          const variants = data.variants || [];
+          if (variants.some(v => String(v.id) === candidate.variantId)) {
+            return Object.assign({}, candidate, { checked: invalid + 1, invalid });
+          }
+          invalid++; continue;
+        }
+      } catch (_) {}
       try {
         const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
         const timer = controller ? setTimeout(() => controller.abort(), 8000) : null;
@@ -585,7 +613,7 @@
         invalid++;
       }
     }
-    return { error: `枠取り用候補${Math.min(candidates.length, 12)}件を確認しましたが、すべて無効（リンク切れ／確認不可）でした`, invalid };
+    return { error: `枠取り用候補${Math.min(candidates.length, 12)}件を確認しましたが、すべて無効でした。トップページの商品がまだ出ていないか、リンク切れです。数分おいてもう一度スタンバイを押してください`, invalid };
   }
 
   function startRun(immediate) {
@@ -610,7 +638,7 @@
     if (!run || !run.active || !Number.isFinite(etaMinutes)) return;
     const releaseAt = run.releaseAt || nextReleaseAt(cfg.releaseTime);
     const center = releaseAt - etaMinutes * 60000;
-    const spread = 13 * 60000;
+    const spread = 8 * 60000;
     const seats = Math.min(12, Math.max(1, Number(cfg.seats) || 8));
     for (let seat = 1; seat <= seats; seat++) {
       const opened = load('opened:' + seat, null);
@@ -671,11 +699,11 @@
       lines.push(`${cfg.releaseTime.split(':')[0]}時まで あと ${Math.floor(remainSec/3600)}:${String(Math.floor(remainSec%3600/60)).padStart(2,'0')}:${String(remainSec%60).padStart(2,'0')}`);
       lines.push(`キーワード: ${cfg.buyAll ? '絞り込まない' : cfg.keywords} / 1商品 ${cfg.quantity}個`);
       const frameStatus = load('frameStatus', null);
-      if (frameStatus && frameStatus.ok) lines.push(`枠取り用: ${frameStatus.name || ''} ${cfg.frameUrl}（有効確認済み）`);
+      if (frameStatus && frameStatus.ok) lines.push(frameStatus.source === 'manual' ? `枠取り用: 手動 ${cfg.frameUrl}` : `枠取り用: 自動 ${frameStatus.name || ''} ${cfg.frameUrl}（有効確認済み）`);
       else lines.push(`枠取り用: ${cfg.frameUrl}`);
       const sched = load('schedule', null);
       if (sched) lines.push(`席時刻: 並び検知 ETA約${sched.etaMinutes}分 → 中心 ${fmtTime(sched.center)} に再計算`);
-      else lines.push('席時刻: 並び検知待ち（ETAが出たら再計算）');
+      else lines.push(`席時刻: ${cfg.startTime}〜${cfg.endTime}（並び検知ETAが出たら再計算）`);
       lines.push('このタブを表に出したまま、画面を消さないでください');
     }
     const frameStatus0 = load('frameStatus', null);
@@ -752,6 +780,8 @@
         <div class="mj-qty">
           ${[1,2,3].map(n=>`<label><input type="radio" name="mj-qty-radio" value="${n}" ${cfg.quantity===n?'checked':''}> ${n}個</label>`).join('')}
         </div>
+        <label>枠取り用URL（手動・空なら自動取得）</label>
+        <input id="mj-frameurl" type="url" inputmode="url" placeholder="https://www.mellojoyjapan.com/cart/○○:1" value="${String(cfg.manualFrameUrl || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')}" style="width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:0;margin-bottom:14px;font-size:15px">
         <button id="mj-standby" class="primary">スタンバイ開始</button>
         <button id="mj-now" style="width:100%">今すぐ開始</button>
         <button id="mj-hide2" style="width:100%">パネルを閉じる</button>
@@ -775,10 +805,11 @@
     const readForm = () => {
       const next = {
         seats: config().seats || 8,
-        startTime: config().startTime || '11:04',
-        endTime: config().endTime || '11:17',
+        startTime: '11:01',
+        endTime: '11:09',
         releaseTime: config().releaseTime || '12:00',
         frameUrl: config().frameUrl,
+        manualFrameUrl: panel.querySelector('#mj-frameurl').value.trim(),
         keywords: panel.querySelector('#mj-keywords').value.trim(),
         excludeKeywords: config().excludeKeywords || '',
         quantity: Number((panel.querySelector('input[name="mj-qty-radio"]:checked') || {}).value) || 3,
@@ -834,16 +865,26 @@
     const showTower = () => { panel.querySelector('#mj-view-settings').style.display='none'; panel.querySelector('#mj-view-tower').style.display='block'; };
     const showSettings = () => { panel.querySelector('#mj-view-settings').style.display='block'; panel.querySelector('#mj-view-tower').style.display='none'; };
     panel.querySelector('#mj-change').addEventListener('click', showSettings);
+    let beginning = false;
     const beginRun = async (immediate) => {
-      readForm();
-      const auto = await autoFrameUrl();
+      if (beginning) return false;
+      beginning = true;
+      const btns = [panel.querySelector('#mj-standby'), panel.querySelector('#mj-now')].filter(Boolean);
+      const orig = btns.map(b => b.textContent);
+      btns.forEach(b => { b.disabled = true; b.textContent = '処理中…枠取り用URL確認中'; });
+      clearRunState();
+      const form = readForm();
+      const manual = (form.manualFrameUrl || '').trim();
+      const auto = manual ? { url: manual, source: 'manual' } : await autoFrameUrl();
+      btns.forEach((b, i) => { b.disabled = false; b.textContent = orig[i]; });
+      beginning = false;
       if (!auto || !auto.url) {
         save('frameStatus', { ok: false, error: (auto && auto.error) || '枠取り用URLを取得できませんでした', at: Date.now() });
         showTower(); refreshStatus();
         return false;
       }
       const c = config(); c.frameUrl = auto.url; save('config', c);
-      save('frameStatus', { ok: true, url: auto.url, name: auto.name, checked: auto.checked, invalid: auto.invalid, at: Date.now() });
+      save('frameStatus', { ok: true, url: auto.url, name: auto.name, source: auto.source || 'auto', checked: auto.checked, invalid: auto.invalid, at: Date.now() });
       startRun(immediate); startMonitor(); showTower(); refreshStatus();
       return true;
     };
@@ -884,6 +925,8 @@
       }
     };
     ['#mj-hide','#mj-hide2','#mj-hide3'].forEach(sel=>{ const b=panel.querySelector(sel); if(b) b.addEventListener('click', hidePanel); });
+    const oldRun = load('run', null);
+    if (oldRun && oldRun.releaseAt && oldRun.releaseAt < Date.now() - 3600000) clearRunState();
     refreshStatus();
     // 更新チェック（Userscriptsが自動更新しない場合の案内）
     fetch('https://raw.githubusercontent.com/ringo350/mellojoy-iphone-bot/main/mellojoy_iphone_main.user.js?ts=' + Date.now())
