@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mellojoy iPhone 席取り補助（タブを開く係）
 // @namespace    https://www.mellojoyjapan.com/
-// @version      1.17.0
+// @version      1.18.0
 // @description  本体から頼まれた席タブを、タップなしで裏タブに開きます。本体と一緒にONにしてください。
 // @match        https://www.mellojoyjapan.com/*
 // @run-at       document-end
@@ -17,14 +17,14 @@
   'use strict';
 
   const PREFIX = 'mjown:';
-  const VERSION = '1.17.0';
+  const VERSION = '1.18.0';
   const tabId = Math.random().toString(36).slice(2, 10);
   const hasGM = typeof GM !== 'undefined' && GM && typeof GM.openInTab === 'function';
   const hasLegacy = typeof GM_openInTab === 'function';
   const gmName = hasGM ? 'GM.openInTab' : hasLegacy ? 'GM_openInTab' : 'なし';
   let busy = false;
 
-  // 席タブでは開く係をしない。リダイレクトでURLの印が消えても sessionStorage の印で判定する。
+  // ウィンドウ側のタブでは開く係をしない。リダイレクトでURLの印が消えても sessionStorage の印で判定する。
   const params = new URLSearchParams(location.search);
   let seatMarker = null;
   try { seatMarker = JSON.parse(sessionStorage.getItem(PREFIX + 'seatTab') || 'null'); } catch (_) {}
