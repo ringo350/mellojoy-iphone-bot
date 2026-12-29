@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mellojoy iPhone 席取り補助（本体・8席）
 // @namespace    https://www.mellojoyjapan.com/
-// @version      1.20.0
+// @version      1.21.0
 // @description  iPhone / iPad Safari（Userscripts）用。席タブを時間差で開き、状態表示と12:00のカート投入を補助します。支払いは押しません。
 // @match        https://www.mellojoyjapan.com/*
 // @run-at       document-start
@@ -15,7 +15,10 @@
   'use strict';
 
   const PREFIX = 'mjown:';
-  const VERSION = '1.20.0';
+  const VERSION = '1.21.0';
+  // 動き出しは発売76分前（12:00発売なら10:44）。スタート目安はその少し前（10:35ごろ）。
+  const MOVEMENT_LEAD_SEC = 4560;
+  const START_GUIDE_LEAD_SEC = 5100;
   const params = new URLSearchParams(location.search);
   // Shopifyのリダイレクトで mjseat/mjrun が消えても、同じタブでは席タブのままにする。
   // これをしないと席タブが操作パネル化し、openerも増えて窓が増殖する。
@@ -202,6 +205,8 @@
     if (t <= Date.now()) t += 24 * 60 * 60 * 1000;
     return t;
   }
+  function movementStartAt(cfg) { return nextReleaseAt(cfg.releaseTime) - MOVEMENT_LEAD_SEC * 1000; }
+  function startGuideAt(cfg) { return nextReleaseAt(cfg.releaseTime) - START_GUIDE_LEAD_SEC * 1000; }
   function fmtTime(ts) {
     if (!ts) return '--:--:--';
     return new Date(ts).toLocaleTimeString('ja-JP', { hour12: false });
@@ -916,10 +921,20 @@
       save('monitor', { at: Date.now(), state: 'error', err: String(error && error.message || error) });
     }
   }
-  function startMonitor() {
+  function startMonitor(immediate) {
     if (monitorTimer) return;
-    probeQueue();
-    monitorTimer = setInterval(probeQueue, 60000);
+    const cfg = config();
+    const moveAt = movementStartAt(cfg);
+    const begin = () => {
+      appendLog('INFO', 0, `動き出し: ${fmtTime(Date.now())}（発売${MOVEMENT_LEAD_SEC / 60}分前から監視・ETA再計算）`);
+      probeQueue();
+      monitorTimer = setInterval(probeQueue, 60000);
+    };
+    if (immediate || serverNow() >= moveAt) begin();
+    else {
+      appendLog('INFO', 0, `動き出しは ${fmtTime(moveAt)} から（それまでは監視通信をしません）`);
+      monitorTimer = setTimeout(begin, Math.max(0, moveAt - serverNow()));
+    }
   }
 
   function statusText() {
@@ -947,6 +962,7 @@
       const sched = load('schedule', null);
       if (sched) lines.push(`ウィンドウ時刻: 並び検知 ETA約${sched.etaMinutes}分 → 中心 ${fmtTime(sched.center)} に再計算`);
       else lines.push(`ウィンドウ時刻: ${cfg.startTime}〜${cfg.endTime}（並び検知ETAが出たら再計算）`);
+      lines.push(`スタート目安: ${fmtHM(startGuideAt(cfg))}ごろ / 動き出し: ${fmtHM(movementStartAt(cfg))}（発売${MOVEMENT_LEAD_SEC / 60}分前）`);
       lines.push('このタブを表に出したまま、画面を消さないでください');
     }
     const frameStatus0 = load('frameStatus', null);
@@ -1021,6 +1037,7 @@
         <h2>購入サポート（iPhone）</h2>
         <div class="mj-version">v${VERSION}</div>
         <div id="mj-update"></div>
+        <div style="text-align:left;background:#F8F2FF !important;background-color:#F8F2FF !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;border-radius:20px;padding:12px 14px;margin-bottom:10px;font-size:14px;line-height:1.5">スタート目安は ${fmtHM(startGuideAt(cfg))}ごろです。動き出し（監視・ETA再計算）は ${fmtHM(movementStartAt(cfg))} からで、ウィンドウ時刻は ${cfg.startTime}〜${cfg.endTime} のままです。</div>
         <label>買う商品のキーワード（改行か「、」で区切る。どれか1つでも含む商品を買う）</label>
         <textarea id="mj-keywords" rows="3">${cfg.keywords}</textarea>
         <div id="mj-keyword-note" style="text-align:left;background:#F8F2FF !important;background-color:#F8F2FF !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;border-radius:20px;padding:12px 14px;margin-top:8px;font-size:14px;line-height:1.5">キーワード・絞り込み・個数の変更は自動保存されます。再スタートは不要です（ウィンドウはそのまま）。入場リンクを変えた場合だけ再スタートが必要です。</div>
@@ -1279,6 +1296,7 @@
         };
         appendLog('INFO', 0, immediate ? '今すぐ開始' : 'スタンバイ開始');
         if (Math.abs(clockOffset()) >= 1000) appendLog('WARNING', 0, `時計補正 ${(clockOffset() / 1000).toFixed(1)} 秒。ボットはお店の時刻に合わせて動きます`);
+        appendLog('INFO', 0, `動き出し: ${fmtTime(movementStartAt(c))}（発売${MOVEMENT_LEAD_SEC / 60}分前）/ スタート目安: ${fmtHM(startGuideAt(c))}ごろ`);
         appendLog('INFO', 0, `並び始め: ${fmtTime(started.times[0])} 〜 ${fmtTime(started.times[started.times.length - 1])}（${beforeText(started.times[0])} 〜 ${beforeText(started.times[started.times.length - 1])}）`);
         appendLog('INFO', 0, `販売開始: ${rel.getMonth() + 1}/${rel.getDate()} ${c.releaseTime} / タブ ${started.times.length} 個 / 1 商品 ${c.quantity} 個・最大 ${c.maxKinds} 種類`);
         appendLog('INFO', 0, `購入リストのキーワード: ${c.buyAll ? '絞り込まない（出た商品を全部買う）' : splitWords(c.keywords).join('、')}`);
@@ -1287,7 +1305,7 @@
         restoreButtons();
         beginning = false;
         localStorage.removeItem(PREFIX + 'beginLock');
-        startMonitor(); showTower(); refreshStatus();
+        startMonitor(immediate); showTower(); refreshStatus();
         return true;
       } catch (error) {
         return fail(String(error && error.message || error || '不明なエラー'));
