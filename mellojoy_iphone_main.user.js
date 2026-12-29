@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mellojoy iPhone 席取り補助（本体・8席）
 // @namespace    https://www.mellojoyjapan.com/
-// @version      1.15.0
+// @version      1.16.0
 // @description  iPhone / iPad Safari（Userscripts）用。席タブを時間差で開き、状態表示と12:00のカート投入を補助します。支払いは押しません。
 // @match        https://www.mellojoyjapan.com/*
 // @run-at       document-start
@@ -15,11 +15,22 @@
   'use strict';
 
   const PREFIX = 'mjown:';
-  const VERSION = '1.15.0';
+  const VERSION = '1.16.0';
   const params = new URLSearchParams(location.search);
-  const seatNo = Number(params.get('mjseat') || 0);
-  const runId = params.get('mjrun') || '';
+  // Shopifyのリダイレクトで mjseat/mjrun が消えても、同じタブでは席タブのままにする。
+  // これをしないと席タブが操作パネル化し、openerも増えて窓が増殖する。
+  let seatMarker = null;
+  try { seatMarker = JSON.parse(sessionStorage.getItem(PREFIX + 'seatTab') || 'null'); } catch (_) {}
+  const paramSeatNo = Number(params.get('mjseat') || 0);
+  const paramRunId = params.get('mjrun') || '';
+  const seatNo = paramSeatNo >= 1 && paramSeatNo <= 12 && paramRunId
+    ? paramSeatNo
+    : (seatMarker && Number(seatMarker.seat) >= 1 && Number(seatMarker.seat) <= 12 ? Number(seatMarker.seat) : 0);
+  const runId = paramRunId || (seatMarker && seatMarker.runId) || '';
   const isSeat = seatNo >= 1 && seatNo <= 12 && !!runId;
+  if (isSeat) {
+    try { sessionStorage.setItem(PREFIX + 'seatTab', JSON.stringify({ seat: seatNo, runId })); } catch (_) {}
+  }
 
   const DEFAULTS = {
     seats: 8,
@@ -57,10 +68,88 @@
   }
 
   function clearRunState() {
+    // ログは消さない。画面遷移・再読み込み・再スタンバイ後もコピーできるようにする。
     ['run','monitor','schedule','frameStatus'].forEach(k => localStorage.removeItem(PREFIX + k));
     for (let seat = 1; seat <= 12; seat++) {
       ['seat:','open:','opened:','eta:'].forEach(k => localStorage.removeItem(PREFIX + k + seat));
     }
+  }
+  // 本家PC版形式のログ: HH:MM:SS.mmm INFO    [席1] 内容
+  // 日付×席ごとにlocalStorageへ保存し、同時書き込みで互いを消さない。
+  // コピー時は日付で区切り、時刻順へ統合する。直近14日分を保持する。
+  function fmtLogTime(ts) {
+    const d = new Date(ts || Date.now());
+    const p = (n, len) => String(n).padStart(len || 2, '0');
+    return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`;
+  }
+  function logDateKey(ts) {
+    const d = new Date(ts || Date.now());
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  }
+  function rememberLogDate(date) {
+    const dates = load('logDates', []);
+    const list = Array.isArray(dates) ? dates.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)) : [];
+    if (!list.includes(date)) list.push(date);
+    list.sort();
+    while (list.length > 14) {
+      const old = list.shift();
+      for (let seat = 0; seat <= 12; seat++) localStorage.removeItem(PREFIX + `log:${old}:${seat}`);
+    }
+    save('logDates', list);
+    return list;
+  }
+  function migrateLegacyLog() {
+    // 旧形式 log:席 を日付別キーへ移す。移行後は旧キーを消して二重表示を防ぐ。
+    let migrated = false;
+    for (let seat = 0; seat <= 12; seat++) {
+      const entries = load('log:' + seat, null);
+      if (!Array.isArray(entries) || !entries.length) continue;
+      for (const entry of entries) {
+        const date = logDateKey(entry.at);
+        const key = `log:${date}:${seat}`;
+        const current = load(key, []);
+        const list = Array.isArray(current) ? current : [];
+        list.push(entry);
+        save(key, list.slice(-500));
+        rememberLogDate(date);
+      }
+      localStorage.removeItem(PREFIX + 'log:' + seat);
+      migrated = true;
+    }
+    return migrated;
+  }
+  function appendLog(level, seat, message) {
+    migrateLegacyLog();
+    const at = Date.now();
+    const date = logDateKey(at);
+    const key = `log:${date}:${seat || 0}`;
+    const entries = load(key, []);
+    const list = Array.isArray(entries) ? entries : [];
+    list.push({ at, level: level || 'INFO', seat: seat || 0, msg: String(message || '').slice(0, 600) });
+    save(key, list.slice(-500));
+    rememberLogDate(date);
+  }
+  function formatLogLine(entry) {
+    const seat = entry.seat ? ` [席${entry.seat}]` : '';
+    return `${fmtLogTime(entry.at)} ${String(entry.level || 'INFO').padEnd(7)}${seat} ${entry.msg || ''}`;
+  }
+  function fullLogText() {
+    migrateLegacyLog();
+    const dates = load('logDates', []);
+    const list = Array.isArray(dates) ? dates.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort() : [];
+    const sections = [];
+    for (const date of list) {
+      const all = [];
+      for (let seat = 0; seat <= 12; seat++) {
+        const entries = load(`log:${date}:${seat}`, []);
+        if (Array.isArray(entries)) all.push(...entries);
+      }
+      if (!all.length) continue;
+      all.sort((a, b) => (a.at - b.at) || ((a.seat || 0) - (b.seat || 0)));
+      sections.push(`===== ${date} =====\n` + all.map(formatLogLine).join('\n'));
+    }
+    return sections.join('\n\n');
   }
   function todayAt(hhmm) {
     const [h, m] = String(hhmm || '12:00').split(':').map(Number);
@@ -159,7 +248,7 @@
       #mjown-status{white-space:pre-wrap;text-align:left;font-size:17px;line-height:1.65;margin:26px 0}
       #mjown-eta-list{text-align:left;font-size:13px}
       #mjown-seat{position:fixed;inset:0;z-index:2147483647;background:linear-gradient(180deg,#1d4ed8,#172554);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font:700 34px -apple-system,sans-serif;pointer-events:none;text-align:center;padding:20px;box-sizing:border-box}
-      #mjown-seat.ready{background:#16a34a;inset:0 0 auto 0;height:54px;font-size:20px;flex-direction:row} #mjown-seat small{font-size:14px;font-weight:600;opacity:.9}
+      #mjown-seat.ready{background:#16a34a;inset:0;font-size:52px;flex-direction:column} #mjown-seat small{font-size:14px;font-weight:600;opacity:.9}
       body.mjown-ready{box-shadow:inset 0 0 0 8px #22c55e}
     `;
     (document.head || document.documentElement).appendChild(style);
@@ -168,6 +257,7 @@
   // ---------- 席タブ ----------
   if (isSeat) {
     let cartDone = false;
+    let readyCompact = false;
 
     // fetch / XMLHttpRequest を監視して queueEtaSeconds を拾う
     function recordEta(seconds, source) {
@@ -250,11 +340,17 @@
       const passedAt = prev && prev.runId === runId && prev.passedAt
         ? prev.passedAt
         : (state === 'checkout' || state === 'soldout' ? Date.now() : null);
+      const preserved = {};
+      if (prev && prev.runId === runId) {
+        ['readyLoggedAt','passedTransitionAt','cart','cartAt','cartResult','cartError','cartVerifiedAt','cartItems','removedSoldout','removedAt','assistedAt','notifiedAt','closedReloadAt','refreshedAt'].forEach((k) => {
+          if (prev[k] !== undefined) preserved[k] = prev[k];
+        });
+      }
       save('seat:' + seatNo, Object.assign({
         runId, seat: seatNo, state, url: location.href, at: Date.now(), frameAt, passedAt, queueEnteredAt, sessionSuspect, lastNormalAt, lastSeenAt: Date.now(), lastCommOkAt, abnormalHistory: history.slice(-20), health, commSuspect: prev && prev.runId === runId ? (prev.commSuspect || null) : null, lastCommAt: prev && prev.runId === runId ? (prev.lastCommAt || null) : null,
         waitMinutes: waitMatch ? Number(waitMatch[1]) : null,
         eta: load('eta:' + seatNo, null),
-      }, extra || {}));
+      }, preserved, extra || {}));
       return state;
     }
     function renderSeat(state, ready) {
@@ -263,12 +359,31 @@
       if (!el) {
         el = document.createElement('div');
         el.id = 'mjown-seat';
+        // 全画面緑をタップしたら上部帯に縮めて、チェックアウト画面で支払えるようにする
+        el.addEventListener('click', () => {
+          if (el.classList.contains('ready') && !readyCompact) {
+            readyCompact = true;
+            renderSeat('checkout', true);
+          }
+        });
         document.documentElement.appendChild(el);
       }
-      el.innerHTML = `<div>${seatNo}席目</div><small>このまま開いておいてください（触らないでください）</small><small>${STATE_LABEL[state] || state}</small>`;
+      if (!ready) readyCompact = false;
       el.className = ready ? 'ready' : '';
+      // ページ側CSSやDOM差し替えに負けないよう、毎回インラインで確定させる。
+      // 12時以降チェックアウト到達席は全画面緑。キュー待ち席は青のまま。
+      el.style.cssText = ready && !readyCompact
+        ? 'position:fixed;inset:0;z-index:2147483647;background:#16a34a;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;font:900 52px/1.25 -apple-system,sans-serif;pointer-events:auto;text-align:center;padding:24px;box-sizing:border-box;visibility:visible;opacity:1'
+        : ready
+          ? 'position:fixed;top:0;left:0;right:0;height:58px;z-index:2147483647;background:#16a34a;color:#fff;display:flex;flex-direction:row;align-items:center;justify-content:center;gap:10px;font:800 20px -apple-system,sans-serif;pointer-events:none;text-align:center;padding:6px 12px;box-sizing:border-box;visibility:visible;opacity:1'
+          : 'position:fixed;inset:0;z-index:2147483647;background:linear-gradient(180deg,#1d4ed8,#172554);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font:700 34px -apple-system,sans-serif;pointer-events:none;text-align:center;padding:20px;box-sizing:border-box;visibility:visible;opacity:1';
+      el.innerHTML = ready && !readyCompact
+        ? `<div>🟢 ${seatNo}席目<br>支払えます</div><small style="font-size:20px;font-weight:800">チェックアウト到達<br>タップで支払い画面を表示</small>`
+        : ready
+          ? `<div>🟢 ${seatNo}席目</div><small style="font-size:16px;font-weight:800">支払えます</small>`
+          : `<div>${seatNo}席目</div><small>このまま開いておいてください（触らないでください）</small><small>${STATE_LABEL[state] || state}</small>`;
       document.body && document.body.classList.toggle('mjown-ready', !!ready);
-      if (ready && !document.title.startsWith('🟢')) document.title = '🟢 席' + seatNo + ' ' + document.title;
+      if (ready && !document.title.startsWith('🟢')) document.title = '🟢 席' + seatNo + ' 支払えます ' + document.title;
     }
 
     function recordComm(kind, status, ok) {
@@ -291,6 +406,10 @@
       }
     }
 
+    let cartBusy = false;
+    let cartAttempts = 0;
+    let lastCartAttemptAt = 0;
+    let lastNoStockLogAt = 0;
     async function addToCart(picked, quantity) {
       // サイトへ戻らず、チェックアウト画面のままカートへ追加する（再キュー回避）
       const items = picked.map((x) => ({ id: x.id, quantity }));
@@ -299,11 +418,49 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ items }),
       });
-      return res.ok;
+      let detail = '';
+      try {
+        const text = await res.clone().text();
+        try {
+          const data = JSON.parse(text);
+          detail = data.description || data.message || data.errors || '';
+          if (detail && typeof detail !== 'string') detail = JSON.stringify(detail);
+        } catch (_) { detail = text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200); }
+      } catch (_) {}
+      return { ok: res.ok, status: res.status, detail };
+    }
+    async function finishPicked(picked, cfg) {
+      if (!picked.length) {
+        if (Date.now() - lastNoStockLogAt >= 10000) {
+          lastNoStockLogAt = Date.now();
+          appendLog('DEBUG', seatNo, '在庫確認: 対象なし（売り切れ／未発売）');
+        }
+        return;
+      }
+      cartAttempts++;
+      lastCartAttemptAt = Date.now();
+      appendLog('INFO', seatNo, `カート追加: ${picked.map((x) => `${x.title}×${cfg.quantity}`).join('、')}`);
+      const result = await addToCart(picked, cfg.quantity);
+      if (result.ok) {
+        cartDone = true;
+        appendLog('INFO', seatNo, `✅ カート追加成功（${picked.length}種類×${cfg.quantity}個）`);
+        heartbeat({ cart: picked.map((x) => x.title), cartAt: Date.now(), cartResult: 'ok' });
+        location.reload();
+        return;
+      }
+      const soldout = /売り切れ|在庫|sold out|not available|unavailable/i.test(result.detail || '');
+      appendLog('WARNING', seatNo, `${soldout ? '売り切れ' : 'カート追加失敗'}（HTTP ${result.status}${result.detail ? ' / ' + result.detail : ''}）`);
+      heartbeat({ cartResult: soldout ? 'soldout' : 'error', cartError: result.detail || ('HTTP ' + result.status), cartAt: Date.now() });
+      if (cartAttempts >= 3) cartDone = true;
     }
 
     async function tryCart(cfg) {
-      if (cartDone) return;
+      if (cartDone || cartBusy) return;
+      if (cartAttempts && Date.now() - lastCartAttemptAt < 5000) return;
+      cartBusy = true;
+      try { await tryCartInner(cfg); } finally { cartBusy = false; }
+    }
+    async function tryCartInner(cfg) {
       const keywords = cfg.buyAll ? [] : splitWords(cfg.keywords);
       const excludes = splitWords(cfg.excludeKeywords);
       if (cfg.buyAll) {
@@ -317,12 +474,11 @@
             const variant = (product.variants || []).find((v) => v.available);
             if (variant) picked.push({ id: variant.id, title: product.title });
           }
-          if (!picked.length) return;
-          cartDone = true;
-          heartbeat({ cart: picked.map((x) => x.title), cartAt: Date.now() });
-          await addToCart(picked, cfg.quantity);
-          location.reload();
-        } catch (_) {}
+          if (picked.length) appendLog('INFO', seatNo, `在庫が出ました: 対象 ${picked.length} 件`);
+          await finishPicked(picked, cfg);
+        } catch (e) {
+          appendLog('WARNING', seatNo, '在庫確認／カート追加エラー: ' + String(e && e.message || e));
+        }
         return;
       }
       if (!keywords.length) return;
@@ -374,12 +530,10 @@
           picked.length = 0;
           picked.push(...filtered.slice(0, cfg.maxKinds));
         }
-        if (!picked.length) return;
-        cartDone = true;
-        heartbeat({ cart: picked.map((x) => x.title), cartAt: Date.now() });
-        await addToCart(picked, cfg.quantity);
-        location.reload();
-      } catch (_) {
+        if (picked.length) appendLog('INFO', seatNo, `在庫が出ました: 対象 ${picked.length} 件`);
+        await finishPicked(picked, cfg);
+      } catch (e) {
+        appendLog('WARNING', seatNo, '在庫確認／カート追加エラー: ' + String(e && e.message || e));
         // 次の周期で再試行
       }
     }
@@ -415,6 +569,7 @@
             body: JSON.stringify({ id: item.key || item.variant_id, quantity: 0 }),
           });
         }
+        appendLog('WARNING', seatNo, `売り切れ除去: ${bad.map((i) => i.product_title || i.title).join('、')}`);
         heartbeat({ removedSoldout: bad.map((i) => i.product_title || i.title), removedAt: Date.now() });
         location.reload();
       } catch (_) {
@@ -472,29 +627,42 @@
     function tick() {
       const cfg = config();
       const run = load('run', null);
+      const releaseAt = (run && run.releaseAt) || todayAt(cfg.releaseTime);
+      const now = serverNow();
+      // 古いrunの席タブが現在の席状態を上書きしない。ただし支払える画面なら
+      // 12時以降は必ず全画面緑にする（重複タブの中でも支払える窓が分かるように）。
       if (!run || !run.active || run.id !== runId) {
-        renderSeat(detectState(), false);
+        const state = detectState();
+        renderSeat(state, now >= releaseAt && state === 'checkout');
         return;
       }
       const prevInfo = load('seat:' + seatNo, null);
       const state = heartbeat();
       const curInfo = load('seat:' + seatNo, null);
-      if (curInfo && curInfo.sessionSuspect && !(prevInfo && prevInfo.sessionSuspect)) {
-        const log = load('log', []);
-        log.push({ at: Date.now(), seat: seatNo, event: 'session-suspect', reason: curInfo.sessionSuspect, url: location.href });
-        save('log', log.slice(-100));
+      const stateName = { checkout: '決済画面', queue: '順番待ち', cart: 'カート', soldout: '売り切れ画面', stock: '在庫エラー', closed: 'ストア閉鎖画面', captcha: 'CAPTCHA', done: '注文完了', page: 'ページ表示中' };
+      if (!prevInfo || prevInfo.runId !== runId) {
+        appendLog('INFO', seatNo, `枠を取りました（開始 ${Math.max(0, Math.round((releaseAt - now) / 1000))} 秒前）`);
+        appendLog('DEBUG', seatNo, stateName[state] || state);
+      } else if (prevInfo.state !== state) {
+        appendLog('DEBUG', seatNo, stateName[state] || state);
+        if (prevInfo.state === 'queue' && state !== 'queue') {
+          const waited = prevInfo.queueEnteredAt ? Math.max(0, Math.round((Date.now() - prevInfo.queueEnteredAt) / 1000)) : null;
+          appendLog('INFO', seatNo, `順番待ちを通過しました${waited != null ? `（待ち ${waited} 秒）` : ''}`);
+          heartbeat({ passedTransitionAt: Date.now() });
+        }
       }
-      if (prevInfo && prevInfo.runId === runId && prevInfo.state === 'queue' && state !== 'queue') {
-        const log = load('log', []);
-        log.push({ at: Date.now(), seat: seatNo, event: 'passed', from: 'queue', to: state });
-        save('log', log.slice(-100));
-        heartbeat({ passedTransitionAt: Date.now() });
+      if (curInfo && curInfo.sessionSuspect && !(prevInfo && prevInfo.runId === runId && prevInfo.sessionSuspect)) {
+        appendLog('WARNING', seatNo, 'セッション異常の疑い: ' + curInfo.sessionSuspect);
       }
-      const releaseAt = todayAt(cfg.releaseTime);
-      const now = serverNow();
-      const ready = now >= releaseAt && (state === 'checkout' || state === 'cart');
+      const ready = now >= releaseAt && state === 'checkout';
       renderSeat(state, ready);
-      if (ready) notifyReady();
+      if (ready) {
+        notifyReady();
+        if (!(prevInfo && prevInfo.runId === runId && prevInfo.readyLoggedAt)) {
+          appendLog('INFO', seatNo, `✅ 決済ページに入りました（${fmtLogTime(Date.now())} / ${((now - releaseAt) / 1000).toFixed(1)} 秒）`);
+          heartbeat({ readyLoggedAt: Date.now() });
+        }
+      }
 
       if (state === 'captcha') return;
 
@@ -504,6 +672,7 @@
         const interval = now >= releaseAt ? 5000 : 20000;
         if (now - lastClosedReload >= interval + seatNo * 700) {
           lastClosedReload = now;
+          appendLog('DEBUG', seatNo, 'ストア閉鎖画面のため読み直します');
           heartbeat({ closedReloadAt: now });
           location.reload();
         }
@@ -515,6 +684,7 @@
       const refreshMs = Math.max(1, Number(cfg.refreshMinutes) || 4) * 60 * 1000;
       if ((state === 'checkout' || state === 'soldout') && now < releaseAt - 30000 && now - lastRefresh >= refreshMs) {
         lastRefresh = now;
+        appendLog('DEBUG', seatNo, `開始 ${Math.max(0, Math.round((releaseAt - now) / 1000))} 秒前に読み直しました`);
         heartbeat({ refreshedAt: now });
         location.reload();
         return;
@@ -531,7 +701,13 @@
       if (now >= releaseAt && state === 'checkout') assistCheckout(cfg);
     }
 
-    const start = () => { syncClock(); tick(); setInterval(tick, 2000); };
+    const start = () => {
+      syncClock(); tick(); setInterval(tick, 2000);
+      // 裏タブでタイマーが止まっていても、表に戻った瞬間に全画面緑へ切り替える
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+      window.addEventListener('focus', tick);
+      window.addEventListener('pageshow', tick);
+    };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
     else start();
     return;
@@ -775,6 +951,8 @@
         <div id="mj-update"></div>
         <label>買う商品のキーワード（改行か「、」で区切る。どれか1つでも含む商品を買う）</label>
         <textarea id="mj-keywords" rows="3">${cfg.keywords}</textarea>
+        <div id="mj-keyword-note" style="text-align:left;background:rgba(255,255,255,.16);border-radius:10px;padding:10px 12px;margin-top:8px;font-size:14px;line-height:1.5">キーワード・絞り込み・個数の変更は自動保存されます。再スタンバイは不要です（席はそのまま）。枠取り用URLを変えた場合だけ再スタンバイが必要です。</div>
+        <div id="mj-save-status" style="text-align:left;font-size:13px;min-height:20px;margin-top:4px"></div>
         <label class="mj-check"><input id="mj-buyall" type="checkbox" ${cfg.buyAll ? 'checked' : ''}> 絞り込まない（出た商品を全部買う）</label>
         <label style="text-align:center">1商品あたりの個数</label>
         <div class="mj-qty">
@@ -784,16 +962,17 @@
         <input id="mj-frameurl" type="url" inputmode="url" placeholder="https://www.mellojoyjapan.com/cart/○○:1" value="${String(cfg.manualFrameUrl || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')}" style="width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:0;margin-bottom:14px;font-size:15px">
         <button id="mj-standby" class="primary">スタンバイ開始</button>
         <button id="mj-now" style="width:100%">今すぐ開始</button>
+        <button id="mj-return-tower" style="width:100%">司令塔に戻る</button>
         <button id="mj-hide2" style="width:100%">パネルを閉じる</button>
 
       </div>
       <div id="mj-view-tower" style="display:none">
-        <div id="mj-banner" style="background:#2563eb;border-radius:10px;padding:12px;text-align:center;font-weight:800;font-size:18px;margin-bottom:10px">12時に見るタブ</div><h2>司令塔</h2>
+        <div id="mj-banner" style="background:#2563eb;color:#fff;border-radius:12px;padding:14px 12px;text-align:center;font-weight:800;font-size:22px;margin-bottom:10px">支払える席: 12時以降に表示</div><h2>司令塔</h2>
         <div class="mj-version">v${VERSION}</div>
         <div id="mjown-status"></div>
         <div>
           <button id="mj-change">キーワードを変える</button>
-          <button id="mj-copylog">ログ</button>
+          <button id="mj-copylog">ログをコピー</button>
         </div>
         <button id="mj-stop" class="danger">止める</button>
         <button id="mj-hide3">パネルを閉じる</button>
@@ -860,15 +1039,80 @@
     const refreshStatus = () => {
       const el = panel.querySelector('#mjown-status');
       if (el) el.textContent = statusText();
+      const runNow = load('run', null);
+      const ret = panel.querySelector('#mj-return-tower');
+      if (ret) ret.style.display = runNow && runNow.active ? 'block' : 'none';
+      const banner = panel.querySelector('#mj-banner');
+      if (banner) {
+        const cfgNow = config();
+        const releaseAt = (runNow && runNow.releaseAt) || todayAt(cfgNow.releaseTime);
+        const payable = [];
+        if (runNow && serverNow() >= releaseAt) {
+          for (let seat = 1; seat <= cfgNow.seats; seat++) {
+            const info = load('seat:' + seat, null);
+            if (info && info.runId === runNow.id && info.state === 'checkout') payable.push(seat);
+          }
+        }
+        if (payable.length) {
+          banner.textContent = `🟢 支払える席: ${payable.map((s) => s + '席目').join('、')}`;
+          banner.style.cssText = 'background:#16a34a;color:#fff;border-radius:12px;padding:18px 12px;text-align:center;font-weight:900;font-size:30px;line-height:1.35;margin-bottom:10px';
+        } else if (runNow && serverNow() >= releaseAt) {
+          banner.textContent = '支払える席: まだなし';
+          banner.style.cssText = 'background:#2563eb;color:#fff;border-radius:12px;padding:16px 12px;text-align:center;font-weight:900;font-size:26px;line-height:1.35;margin-bottom:10px';
+        } else {
+          banner.textContent = '支払える席: 12時以降に表示';
+          banner.style.cssText = 'background:#2563eb;color:#fff;border-radius:12px;padding:14px 12px;text-align:center;font-weight:800;font-size:22px;line-height:1.35;margin-bottom:10px';
+        }
+      }
       renderEtaList();
     };
-    const showTower = () => { panel.querySelector('#mj-view-settings').style.display='none'; panel.querySelector('#mj-view-tower').style.display='block'; };
-    const showSettings = () => { panel.querySelector('#mj-view-settings').style.display='block'; panel.querySelector('#mj-view-tower').style.display='none'; };
+    const showTower = () => { panel.querySelector('#mj-view-settings').style.display='none'; panel.querySelector('#mj-view-tower').style.display='block'; refreshStatus(); };
+    const showSettings = () => {
+      const c = config();
+      panel.querySelector('#mj-keywords').value = c.keywords || '';
+      panel.querySelector('#mj-buyall').checked = !!c.buyAll;
+      panel.querySelector('#mj-frameurl').value = c.manualFrameUrl || '';
+      panel.querySelectorAll('input[name="mj-qty-radio"]').forEach((r) => { r.checked = Number(r.value) === Number(c.quantity); });
+      panel.querySelector('#mj-view-settings').style.display='block';
+      panel.querySelector('#mj-view-tower').style.display='none';
+      refreshStatus();
+    };
     panel.querySelector('#mj-change').addEventListener('click', showSettings);
+    panel.querySelector('#mj-return-tower').addEventListener('click', showTower);
+    const autoSave = () => {
+      readForm();
+      const el = panel.querySelector('#mj-save-status');
+      if (el) el.textContent = `保存しました ${fmtTime(Date.now())}（再スタンバイ不要）`;
+    };
+    ['#mj-keywords', '#mj-frameurl'].forEach((sel) => panel.querySelector(sel).addEventListener('input', autoSave));
+    panel.querySelector('#mj-buyall').addEventListener('change', autoSave);
+    panel.querySelectorAll('input[name="mj-qty-radio"]').forEach((r) => r.addEventListener('change', autoSave));
     let beginning = false;
+    let panelTabId = '';
+    try {
+      panelTabId = sessionStorage.getItem(PREFIX + 'panelTab') || Math.random().toString(36).slice(2, 10);
+      sessionStorage.setItem(PREFIX + 'panelTab', panelTabId);
+    } catch (_) { panelTabId = Math.random().toString(36).slice(2, 10); }
     const beginRun = async (immediate) => {
       if (beginning) return false;
+      const formBefore = readForm();
+      const manualBefore = (formBefore.manualFrameUrl || '').trim();
+      const activeRun = load('run', null);
+      const frameStatusBefore = load('frameStatus', null);
+      // 既に席がある状態での再スタンバイは窓増殖のもと。枠取りURLを変えた場合だけ許可する。
+      if (activeRun && activeRun.active && (!manualBefore || manualBefore === (frameStatusBefore && frameStatusBefore.url) || manualBefore === formBefore.frameUrl)) {
+        appendLog('WARNING', 0, '既にスタンバイ中のため、再開始しませんでした（席はそのまま）');
+        showTower(); refreshStatus();
+        return false;
+      }
+      const lock = load('beginLock', null);
+      if (lock && lock.tab !== panelTabId && Date.now() - lock.at < 30000) {
+        appendLog('WARNING', 0, '別のタブで開始処理中のため、再開始しませんでした');
+        showTower(); refreshStatus();
+        return false;
+      }
       beginning = true;
+      save('beginLock', { tab: panelTabId, at: Date.now() });
       const btns = [panel.querySelector('#mj-standby'), panel.querySelector('#mj-now')].filter(Boolean);
       const orig = btns.map(b => b.textContent);
       btns.forEach(b => { b.disabled = true; b.textContent = '処理中…枠取り用URL確認中'; });
@@ -878,14 +1122,29 @@
       const auto = manual ? { url: manual, source: 'manual' } : await autoFrameUrl();
       btns.forEach((b, i) => { b.disabled = false; b.textContent = orig[i]; });
       beginning = false;
+      localStorage.removeItem(PREFIX + 'beginLock');
       if (!auto || !auto.url) {
+        appendLog('WARNING', 0, '枠取り用URLを取得できませんでした: ' + ((auto && auto.error) || '不明'));
         save('frameStatus', { ok: false, error: (auto && auto.error) || '枠取り用URLを取得できませんでした', at: Date.now() });
         showTower(); refreshStatus();
         return false;
       }
       const c = config(); c.frameUrl = auto.url; save('config', c);
       save('frameStatus', { ok: true, url: auto.url, name: auto.name, source: auto.source || 'auto', checked: auto.checked, invalid: auto.invalid, at: Date.now() });
-      startRun(immediate); startMonitor(); showTower(); refreshStatus();
+      const started = startRun(immediate);
+      const releaseAt = nextReleaseAt(c.releaseTime);
+      const rel = new Date(releaseAt);
+      const beforeText = (ts) => {
+        const sec = Math.max(0, Math.round((releaseAt - ts) / 1000));
+        return `${Math.floor(sec / 60)} 分 ${String(sec % 60).padStart(2, '0')} 秒前`;
+      };
+      appendLog('INFO', 0, immediate ? '今すぐ開始' : 'スタンバイ開始');
+      if (Math.abs(clockOffset()) >= 1000) appendLog('WARNING', 0, `時計補正 ${(clockOffset() / 1000).toFixed(1)} 秒。ボットはお店の時刻に合わせて動きます`);
+      appendLog('INFO', 0, `並び始め: ${fmtTime(started.times[0])} 〜 ${fmtTime(started.times[started.times.length - 1])}（${beforeText(started.times[0])} 〜 ${beforeText(started.times[started.times.length - 1])}）`);
+      appendLog('INFO', 0, `販売開始: ${rel.getMonth() + 1}/${rel.getDate()} ${c.releaseTime} / タブ ${started.times.length} 個 / 1 商品 ${c.quantity} 個・最大 ${c.maxKinds} 種類`);
+      appendLog('INFO', 0, `購入リストのキーワード: ${c.buyAll ? '絞り込まない（出た商品を全部買う）' : splitWords(c.keywords).join('、')}`);
+      appendLog('INFO', 0, `枠取り用の商品: ${auto.name || auto.url}（${auto.source === 'manual' ? '手動' : '自動'}）`);
+      startMonitor(); showTower(); refreshStatus();
       return true;
     };
     panel.querySelector('#mj-standby').addEventListener('click', async () => {
@@ -896,20 +1155,13 @@
     panel.querySelector('#mj-now').addEventListener('click', async () => { await beginRun(true); });
     panel.querySelector('#mj-stop').addEventListener('click', () => {
       const run = load('run', {});
+      appendLog('INFO', 0, '止めました');
       save('run', Object.assign({}, run, { active: false, stoppedAt: Date.now() }));
       showSettings(); refreshStatus();
     });
     panel.querySelector('#mj-copylog').addEventListener('click', async () => {
-      const cfg2 = config();
-      const run2 = load('run', null);
-      const rows = [['席','枠取り','通過','状態','カート'].join('\t')];
-      for (let seat = 1; seat <= cfg2.seats; seat++) {
-        const info = load('seat:' + seat, null);
-        if (!info || (run2 && info.runId !== run2.id)) { rows.push([seat,'','','未開始',''].join('\t')); continue; }
-        rows.push([seat, fmtTime(info.frameAt), fmtTime(info.passedAt), STATE_LABEL[info.state] || info.state, (info.cart || []).join('、')].join('\t'));
-      }
-      const text = rows.join('\n');
-      try { await navigator.clipboard.writeText(text); alert('コピーしました'); }
+      const text = fullLogText() || 'ログはまだありません';
+      try { await navigator.clipboard.writeText(text); alert('ログをコピーしました'); }
       catch (_) { prompt('コピーしてください', text); }
     });
     const hidePanel = () => {
