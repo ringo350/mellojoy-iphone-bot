@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mellojoy iPhone 席取り補助（タブを開く係）
 // @namespace    https://www.mellojoyjapan.com/
-// @version      1.21.0
+// @version      1.22.0
 // @description  本体から頼まれた席タブを、タップなしで裏タブに開きます。本体と一緒にONにしてください。
 // @match        https://www.mellojoyjapan.com/*
 // @run-at       document-end
@@ -17,7 +17,7 @@
   'use strict';
 
   const PREFIX = 'mjown:';
-  const VERSION = '1.21.0';
+  const VERSION = '1.22.0';
   const tabId = Math.random().toString(36).slice(2, 10);
   const hasGM = typeof GM !== 'undefined' && GM && typeof GM.openInTab === 'function';
   const hasLegacy = typeof GM_openInTab === 'function';
@@ -29,6 +29,8 @@
   let seatMarker = null;
   try { seatMarker = JSON.parse(sessionStorage.getItem(PREFIX + 'seatTab') || 'null'); } catch (_) {}
   const isSeatTab = !!(params.get('mjseat') && params.get('mjrun')) || !!(seatMarker && seatMarker.seat && seatMarker.runId) || /^\/(checkouts|cart)(\/|$)/.test(location.pathname);
+  // 本体パネルで現在版を表示できるよう、バージョンと最終確認時刻を残す
+  save('openerVersion', { version: VERSION, at: Date.now() });
   if (isSeatTab) return;
 
   function load(key, fallback) {
@@ -96,6 +98,7 @@
     const run = load('run', null);
     const active = !!(run && run.active && Date.now() < Math.max(run.releaseAt || 0, run.startedAt || 0) + 2 * 60 * 60 * 1000);
     const leader = claimLeader();
+    save('openerVersion', { version: VERSION, at: Date.now() });
     if (leader) save('opener', { at: Date.now(), gm: gmName, tab: tabId, version: VERSION });
 
     if (active && leader && !busy && gmName !== 'なし') {

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mellojoy iPhone 席取り補助（本体・8席）
 // @namespace    https://www.mellojoyjapan.com/
-// @version      1.21.0
+// @version      1.22.0
 // @description  iPhone / iPad Safari（Userscripts）用。席タブを時間差で開き、状態表示と12:00のカート投入を補助します。支払いは押しません。
 // @match        https://www.mellojoyjapan.com/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
   'use strict';
 
   const PREFIX = 'mjown:';
-  const VERSION = '1.21.0';
+  const VERSION = '1.22.0';
   // 動き出しは発売76分前（12:00発売なら10:44）。スタート目安はその少し前（10:35ごろ）。
   const MOVEMENT_LEAD_SEC = 4560;
   const START_GUIDE_LEAD_SEC = 5100;
@@ -1037,6 +1037,7 @@
         <h2>購入サポート（iPhone）</h2>
         <div class="mj-version">v${VERSION}</div>
         <div id="mj-update"></div>
+        <div id="mj-update-opener"></div>
         <div style="text-align:left;background:#F8F2FF !important;background-color:#F8F2FF !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;border-radius:20px;padding:12px 14px;margin-bottom:10px;font-size:14px;line-height:1.5">スタート目安は ${fmtHM(startGuideAt(cfg))}ごろです。動き出し（監視・ETA再計算）は ${fmtHM(movementStartAt(cfg))} からで、ウィンドウ時刻は ${cfg.startTime}〜${cfg.endTime} のままです。</div>
         <label>買う商品のキーワード（改行か「、」で区切る。どれか1つでも含む商品を買う）</label>
         <textarea id="mj-keywords" rows="3">${cfg.keywords}</textarea>
@@ -1344,16 +1345,38 @@
     const oldRun = load('run', null);
     if (oldRun && oldRun.releaseAt && oldRun.releaseAt < Date.now() - 3600000) clearRunState();
     refreshStatus();
-    // 更新チェック（Userscriptsが自動更新しない場合の案内）
-    fetch('https://raw.githubusercontent.com/ringo350/mellojoy-iphone-bot/main/mellojoy_iphone_main.user.js?ts=' + Date.now())
+    // 更新チェック: 本体とタブを開く係の両方をワンタップ更新できるようにする
+    const UPDATE_URLS = {
+      main: 'https://raw.githubusercontent.com/ringo350/mellojoy-iphone-bot/main/mellojoy_iphone_main.user.js',
+      opener: 'https://raw.githubusercontent.com/ringo350/mellojoy-iphone-bot/main/mellojoy_iphone_opener.user.js',
+    };
+    const openerInfo = () => {
+      const info = load('openerVersion', null) || load('opener', null);
+      return info && info.version ? info : null;
+    };
+    const renderUpdate = (sel, label, current, latest, url) => {
+      const el = panel.querySelector(sel);
+      if (!el) return;
+      const hasUpdate = latest && current && latest !== current;
+      const unknown = !current;
+      const status = unknown ? '現在版は未確認' : hasUpdate ? '新しい v' + latest + ' があります' : latest ? '最新です' : '確認できませんでした';
+      const bg = hasUpdate || unknown
+        ? 'background:linear-gradient(135deg,#C39BFA,#9B6FE0) !important;background-color:#A87FE8 !important;color:#FFFFFF !important;-webkit-text-fill-color:#FFFFFF !important'
+        : 'background:#FFFFFF !important;background-color:#FFFFFF !important;color:#7A4FB5 !important;-webkit-text-fill-color:#7A4FB5 !important;border:2px solid #DCC6FF';
+      el.innerHTML = '<a href="' + url + '" style="display:block;' + bg + ';font-weight:800;border-radius:999px;padding:12px 16px;margin-bottom:10px;text-decoration:none;text-align:center;box-shadow:0 8px 20px rgba(139,92,196,.20)">' + label + ' ' + (current ? 'v' + current : '') + '（' + status + '）タップして更新</a>';
+    };
+    const checkUpdate = (kind) => fetch(UPDATE_URLS[kind] + '?ts=' + Date.now())
       .then(r => r.text())
-      .then(t => {
-        const m = t.match(/@version\s+([0-9.]+)/);
-        const el = panel.querySelector('#mj-update');
-        if (m && el && m[1] !== VERSION) {
-          el.innerHTML = '<a href="https://raw.githubusercontent.com/ringo350/mellojoy-iphone-bot/main/mellojoy_iphone_main.user.js" style="display:block;background:linear-gradient(135deg,#C39BFA,#9B6FE0) !important;background-color:#A87FE8 !important;color:#FFFFFF !important;-webkit-text-fill-color:#FFFFFF !important;font-weight:800;border-radius:999px;padding:13px 16px;margin-bottom:14px;text-decoration:none;text-align:center;box-shadow:0 8px 20px rgba(139,92,196,.28)">新しい v' + m[1] + ' があります。タップして更新</a>';
-        }
-      }).catch(() => {});
+      .then(t => { const m = t.match(/@version\s+([0-9.]+)/); return m ? m[1] : null; })
+      .catch(() => null);
+    const oi = openerInfo();
+    renderUpdate('#mj-update', '本体', VERSION, null, UPDATE_URLS.main);
+    renderUpdate('#mj-update-opener', 'タブを開く係', oi ? oi.version : null, null, UPDATE_URLS.opener);
+    checkUpdate('main').then(latest => renderUpdate('#mj-update', '本体', VERSION, latest, UPDATE_URLS.main));
+    checkUpdate('opener').then(latest => {
+      const info = openerInfo();
+      renderUpdate('#mj-update-opener', 'タブを開く係', info ? info.version : null, latest, UPDATE_URLS.opener);
+    });
     syncClock().then(refreshStatus);
     setInterval(refreshStatus, 2000);
   }
