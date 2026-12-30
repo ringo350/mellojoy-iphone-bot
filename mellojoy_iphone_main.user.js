@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mellojoy iPhone 席取り補助（本体・8席）
 // @namespace    https://www.mellojoyjapan.com/
-// @version      1.22.0
+// @version      1.23.0
 // @description  iPhone / iPad Safari（Userscripts）用。席タブを時間差で開き、状態表示と12:00のカート投入を補助します。支払いは押しません。
 // @match        https://www.mellojoyjapan.com/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
   'use strict';
 
   const PREFIX = 'mjown:';
-  const VERSION = '1.22.0';
+  const VERSION = '1.23.0';
   // 動き出しは発売76分前（12:00発売なら10:44）。スタート目安はその少し前（10:35ごろ）。
   const MOVEMENT_LEAD_SEC = 4560;
   const START_GUIDE_LEAD_SEC = 5100;
@@ -37,8 +37,8 @@
 
   const DEFAULTS = {
     seats: 8,
-    startTime: '11:01',
-    endTime: '11:09',
+    startTime: '11:00',
+    endTime: '11:10',
     releaseTime: '12:00',
     frameUrl: 'https://www.mellojoyjapan.com/cart/50407719010544:1',
     manualFrameUrl: '',
@@ -66,8 +66,8 @@
     try { localStorage.setItem(PREFIX + key, JSON.stringify(value)); } catch (_) {}
   }
   function config() {
-    // 席時刻は11:01〜11:09固定（旧設定が残っていても上書き）
-    return Object.assign({}, DEFAULTS, load('config', {}), { startTime: '11:01', endTime: '11:09' });
+    // 席時刻は11:00〜11:10固定（旧設定が残っていても上書き）
+    return Object.assign({}, DEFAULTS, load('config', {}), { startTime: '11:00', endTime: '11:10' });
   }
 
   // Shopifyのリダイレクトで mjseat/mjrun が消え、sessionStorageの印も無い席タブがある。
@@ -883,16 +883,21 @@
     const run = load('run', null);
     if (!run || !run.active || !Number.isFinite(etaMinutes)) return;
     const releaseAt = run.releaseAt || nextReleaseAt(cfg.releaseTime);
-    const center = releaseAt - etaMinutes * 60000;
-    const spread = 8 * 60000;
+    const spread = 10 * 60000;
     const seats = Math.min(12, Math.max(1, Number(cfg.seats) || 8));
+    // ETA再計算でも11:00〜11:10の帯を出ない
+    const floorAt = todayAt(cfg.startTime) + (releaseAt - todayAt(cfg.releaseTime)) - clockOffset();
+    const ceilAt = todayAt(cfg.endTime) + (releaseAt - todayAt(cfg.releaseTime)) - clockOffset();
+    const center = Math.min(Math.max(releaseAt - etaMinutes * 60000, seats === 1 ? floorAt : floorAt + spread / 2), seats === 1 ? ceilAt : ceilAt - spread / 2);
     for (let seat = 1; seat <= seats; seat++) {
       const opened = load('opened:' + seat, null);
       if (opened && opened.id === run.id && opened.state === 'ok') continue;
       const open = load('open:' + seat, null);
       if (!open || open.id !== run.id) continue;
       let at = seats === 1 ? center : Math.round(center - spread/2 + spread * (seat-1)/(seats-1));
-      if (at < Date.now() + 5000) at = Date.now() + 5000 + (seat-1)*10000;
+      if (at < floorAt) at = floorAt;
+      if (at > ceilAt) at = ceilAt;
+      if (at < Date.now() + 5000) at = Math.min(ceilAt, Math.max(floorAt, Date.now() + 5000 + (seat-1)*10000));
       save('open:' + seat, Object.assign({}, open, { at, etaMinutes, rescheduledAt: Date.now() }));
     }
     save('schedule', { etaMinutes, center, at: Date.now() });
@@ -1077,8 +1082,8 @@
     const readForm = () => {
       const next = {
         seats: config().seats || 8,
-        startTime: '11:01',
-        endTime: '11:09',
+        startTime: '11:00',
+        endTime: '11:10',
         releaseTime: config().releaseTime || '12:00',
         frameUrl: config().frameUrl,
         manualFrameUrl: panel.querySelector('#mj-frameurl').value.trim(),
