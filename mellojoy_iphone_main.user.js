@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mellojoy iPhone 席取り補助（本体・8席）
 // @namespace    https://www.mellojoyjapan.com/
-// @version      1.23.0
+// @version      1.24.0
 // @description  iPhone / iPad Safari（Userscripts）用。席タブを時間差で開き、状態表示と12:00のカート投入を補助します。支払いは押しません。
 // @match        https://www.mellojoyjapan.com/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
   'use strict';
 
   const PREFIX = 'mjown:';
-  const VERSION = '1.23.0';
+  const VERSION = '1.24.0';
   // 動き出しは発売76分前（12:00発売なら10:44）。スタート目安はその少し前（10:35ごろ）。
   const MOVEMENT_LEAD_SEC = 4560;
   const START_GUIDE_LEAD_SEC = 5100;
@@ -262,6 +262,11 @@
   function detectState() {
     const text = pageText();
     const url = location.href;
+    // 順番待ち画面はURLが /checkouts/cn/... のまま（throttleなし）で出ることがある。
+    // その場合URL判定が先だと決済画面と誤判定して決済OK帯が出てしまうため、
+    // 順番待ちの文言はURL判定より先に見る（注文完了・在庫エラー画面は除く）。
+    if (!/\/thank-you|\/stock-problems/.test(location.pathname)
+      && /まもなくチェックアウト|予想待ち時間|順番待ち|\d+\s*[〜~\-]\s*\d+\s*分程お待ち|約\s*\d+\s*分程お待ち/.test(text)) return 'queue';
     const byUrl = urlState();
     if (byUrl) return byUrl;
     if (/captcha|私はロボットではありません|確認が必要です/i.test(text)) return 'captcha';
@@ -308,6 +313,32 @@
       #mjown-panel .mj-qty{display:flex !important;justify-content:flex-start !important;gap:26px !important;font-size:17px !important;margin:8px 0 18px !important}
       #mjown-panel .mj-qty label{display:flex !important;align-items:center !important;gap:7px !important;margin:0 !important}
       #mjown-panel .mj-qty input{width:24px !important;height:24px !important;accent-color:#9B6FE0 !important;background:#FFFFFF !important;background-color:#FFFFFF !important;box-shadow:none !important}
+      #mjown-panel .mj-head{display:flex !important;align-items:flex-start !important;justify-content:space-between !important;gap:10px !important}
+      #mjown-panel .mj-head .mj-version{margin-bottom:0 !important}
+      #mjown-panel .mj-updates{display:grid !important;grid-template-columns:1fr 1fr !important;gap:8px !important;margin:14px 0 4px !important}
+      #mjown-panel .mj-updates a{font-size:13px !important;line-height:1.45 !important}
+      #mjown-panel .mj-step{background:linear-gradient(160deg,#FFFFFF,#FBF7FF) !important;background-color:#FFFFFF !important;border:2px solid #EFE3FF !important;border-radius:26px !important;padding:16px 16px 18px !important;margin-top:16px !important;box-shadow:0 8px 20px rgba(155,111,224,.12) !important;text-align:left !important}
+      #mjown-panel .mj-step-head{display:flex !important;align-items:center !important;gap:10px !important;margin-bottom:6px !important}
+      #mjown-panel .mj-step-no{flex:0 0 auto !important;width:30px !important;height:30px !important;border-radius:50% !important;background:linear-gradient(135deg,#C39BFA,#9B6FE0) !important;background-color:#A87FE8 !important;color:#FFFFFF !important;-webkit-text-fill-color:#FFFFFF !important;font-weight:900 !important;font-size:16px !important;display:flex !important;align-items:center !important;justify-content:center !important;box-shadow:0 5px 12px rgba(155,111,224,.35) !important}
+      #mjown-panel .mj-step-title{font-size:18px !important;font-weight:900 !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important}
+      #mjown-panel .mj-step-sub{font-size:13px !important;color:#7A5C99 !important;-webkit-text-fill-color:#7A5C99 !important;line-height:1.5 !important;margin:2px 0 10px 40px !important}
+      #mjown-panel .mj-toggle{display:flex !important;align-items:center !important;justify-content:space-between !important;gap:12px !important;background:#F8F2FF !important;background-color:#F8F2FF !important;border-radius:20px !important;padding:13px 15px !important;margin:14px 0 0 !important;font-size:16px !important;font-weight:800 !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important}
+      #mjown-panel .mj-toggle small{display:block !important;font-size:12px !important;font-weight:700 !important;color:#7A5C99 !important;-webkit-text-fill-color:#7A5C99 !important;margin-top:2px !important}
+      #mjown-panel .mj-toggle input{appearance:none !important;-webkit-appearance:none !important;flex:0 0 auto !important;width:58px !important;height:34px !important;border-radius:999px !important;border:2px solid #D8BFFF !important;background:#EFE3FF !important;background-color:#EFE3FF !important;position:relative !important;box-shadow:none !important;padding:0 !important;transition:background .2s !important}
+      #mjown-panel .mj-toggle input::after{content:'' !important;position:absolute !important;top:3px !important;left:4px !important;width:24px !important;height:24px !important;border-radius:50% !important;background:#FFFFFF !important;background-color:#FFFFFF !important;box-shadow:0 3px 8px rgba(67,38,95,.30) !important;transition:left .2s !important}
+      #mjown-panel .mj-toggle input:checked{background:linear-gradient(135deg,#C39BFA,#9B6FE0) !important;background-color:#A87FE8 !important;border-color:#B388F5 !important}
+      #mjown-panel .mj-toggle input:checked::after{left:26px !important}
+      #mjown-panel .mj-qty{display:flex !important;gap:0 !important;background:#F1E8FF !important;background-color:#F1E8FF !important;border-radius:999px !important;padding:5px !important;margin:8px 0 2px !important}
+      #mjown-panel .mj-qty label{flex:1 !important;display:flex !important;align-items:center !important;justify-content:center !important;margin:0 !important;padding:11px 0 !important;border-radius:999px !important;font-size:16px !important;font-weight:800 !important;color:#7A5C99 !important;-webkit-text-fill-color:#7A5C99 !important}
+      #mjown-panel .mj-qty input{position:absolute !important;opacity:0 !important;width:1px !important;height:1px !important}
+      #mjown-panel .mj-qty label:has(input:checked){background:linear-gradient(135deg,#C39BFA,#9B6FE0) !important;background-color:#A87FE8 !important;color:#FFFFFF !important;-webkit-text-fill-color:#FFFFFF !important;box-shadow:0 6px 14px rgba(155,111,224,.35) !important}
+      #mjown-panel .mj-startcard{background:linear-gradient(150deg,#F3EAFF,#E4CCFF) !important;background-color:#EFE3FF !important;border:2px solid #DCC6FF !important;border-radius:26px !important;padding:16px !important;margin-top:16px !important;box-shadow:0 10px 24px rgba(155,111,224,.20) !important}
+      #mjown-panel .mj-startrow{display:flex !important;gap:10px !important}
+      #mjown-panel .mj-startrow button{margin-top:0 !important}
+      #mjown-panel .mj-startrow .primary{flex:1.5 !important;width:auto !important}
+      #mjown-panel .mj-startrow #mj-now{flex:1 !important;width:auto !important}
+      #mjown-panel .mj-subrow{display:flex !important;gap:10px !important}
+      #mjown-panel .mj-subrow button{flex:1 !important;width:auto !important;padding:11px 8px !important;font-size:14px !important}
       #mjown-panel details{text-align:left !important;margin-top:22px !important;background:#F8F2FF !important;background-color:#F8F2FF !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;border-radius:20px !important;padding:12px !important}
       #mjown-panel summary{font-weight:700 !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important}
       #mjown-status{white-space:pre-wrap !important;text-align:left !important;font-size:16px !important;line-height:1.7 !important;margin:18px 0 !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important}
@@ -449,7 +480,7 @@
         ? 'position:fixed !important;top:0 !important;left:0 !important;right:0 !important;height:96px !important;z-index:2147483647 !important;color-scheme:only light !important;background:linear-gradient(90deg,#D3B3FF,#B388F5) !important;background-color:#B388F5 !important;color:#35184F !important;-webkit-text-fill-color:#35184F !important;display:flex !important;flex-direction:column !important;align-items:center !important;justify-content:center !important;gap:2px !important;font:900 32px/1.2 "Hiragino Maru Gothic ProN","Hiragino Sans",-apple-system,sans-serif !important;pointer-events:none !important;text-align:center !important;padding:8px 12px !important;box-sizing:border-box !important;border-bottom:3px solid rgba(255,255,255,.85) !important;box-shadow:0 8px 22px rgba(139,92,196,.30) !important;visibility:visible !important;opacity:1 !important'
         : 'position:fixed !important;inset:0 !important;z-index:2147483647 !important;color-scheme:only light !important;background:radial-gradient(circle at 50% 34%,rgba(255,255,255,.9),rgba(255,255,255,0) 42%),linear-gradient(165deg,#FFFFFF,#F6EEFF 42%,#E9D8FF 76%,#DCC6FF) !important;background-color:#F6EEFF !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;display:flex !important;flex-direction:column !important;align-items:center !important;justify-content:center !important;gap:16px !important;font:700 34px "Hiragino Maru Gothic ProN","Hiragino Sans",-apple-system,sans-serif !important;pointer-events:none !important;text-align:center !important;padding:20px !important;box-sizing:border-box !important;visibility:visible !important;opacity:1 !important';
       el.innerHTML = ready
-        ? `<div>▶ 決済OK　No.${seatNo}</div><small style="font-size:18px;font-weight:800">決済できるウィンドウ: ${payableSeats().map((n) => 'No.' + n).join('・')}</small>`
+        ? `<div>▶ 決済OK　No.${seatNo}</div><small style="font-size:16px;font-weight:800">決済OK: ${payableSeats().join('・')}</small>`
         : `<div style="width:164px;height:164px;border:4px solid #B388F5;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:rgba(255,255,255,.96);background-color:rgba(255,255,255,.96);color:#43265F;-webkit-text-fill-color:#43265F;box-shadow:0 16px 34px rgba(139,92,196,.24)"><small style="font-size:15px;letter-spacing:.18em">WINDOW</small><div style="font-size:56px;line-height:1">No.${seatNo}</div></div><small>待機中 — このタブはそのままにしてください</small><small>${STATE_LABEL[state] || state}</small>`;
       document.body && document.body.classList.toggle('mjown-ready', !!ready);
       const title = ready ? `【決済OK】No.${seatNo}` : `No.${seatNo} ${STATE_LABEL[state] || state}`;
@@ -480,6 +511,50 @@
     let cartAttempts = 0;
     let lastCartAttemptAt = 0;
     let lastNoStockLogAt = 0;
+    let lastCartPrepFailAt = 0;
+    // 入場リンク（枠取り用直カート）のvariant ID一覧
+    function frameVariantIds(cfg) {
+      const m = String((cfg && cfg.frameUrl) || '').match(/\/cart\/([^?#]+)/);
+      if (!m) return new Set();
+      return new Set(m[1].split(',').map((part) => Number(String(part).split(':')[0])).filter((n) => n > 0));
+    }
+    // カート追加の前に、枠取り商品と売り切れ商品をカートから除去し、
+    // 残っている種類数を数える。これをしないと枠取り商品が残ったまま
+    // 最大種類数ぶん追加されて、合計が上限を超えてしまう。
+    // 除去・確認に失敗したら null を返し、追加しない（次の周期で再試行）。
+    async function prepareCart(cfg, products) {
+      try {
+        const cartRes = await seatFetch('cart', '/cart.js', { credentials: 'include', cache: 'no-store' });
+        if (!cartRes.ok) return null;
+        const cart = await cartRes.json();
+        const items = Array.isArray(cart.items) ? cart.items : [];
+        const available = new Map();
+        for (const product of products || []) {
+          for (const variant of product.variants || []) available.set(variant.id, !!variant.available);
+        }
+        const frameIds = frameVariantIds(cfg);
+        const bad = items.filter((item) => frameIds.has(item.variant_id)
+          || (available.has(item.variant_id) && !available.get(item.variant_id)));
+        for (const item of bad) {
+          const res = await seatFetch('cart-change', '/cart/change.js', {
+            method: 'POST', credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: item.key || item.variant_id, quantity: 0 }),
+          });
+          if (!res.ok) return null;
+        }
+        if (bad.length) {
+          appendLog('WARNING', seatNo, `カート追加前に除去: ${bad.map((i) => i.product_title || i.title).join('、')}`);
+          heartbeat({ removedSoldout: bad.map((i) => i.product_title || i.title), removedAt: Date.now() });
+        }
+        const badKeys = new Set(bad.map((i) => i.key || i.variant_id));
+        const remainingIds = new Set(items.filter((i) => !badKeys.has(i.key || i.variant_id)).map((i) => i.variant_id));
+        const capacity = Math.max(0, (Number(cfg.maxKinds) || 4) - remainingIds.size);
+        return { remainingIds, capacity };
+      } catch (_) {
+        return null;
+      }
+    }
     async function addToCart(picked, quantity) {
       // サイトへ戻らず、チェックアウト画面のままカートへ追加する（再キュー回避）
       const items = picked.map((x) => ({ id: x.id, quantity }));
@@ -533,72 +608,85 @@
     async function tryCartInner(cfg) {
       const keywords = cfg.buyAll ? [] : splitWords(cfg.keywords);
       const excludes = splitWords(cfg.excludeKeywords);
-      if (cfg.buyAll) {
-        try {
-          const res = await seatFetch('products','/products.json?limit=250', { credentials: 'include', cache: 'no-store' });
-          if (!res.ok) return;
-          const data = await res.json();
-          const picked = [];
-          for (const product of data.products || []) {
-            if (picked.length >= cfg.maxKinds) break;
-            const variant = (product.variants || []).find((v) => v.available);
-            if (variant) picked.push({ id: variant.id, title: product.title });
-          }
-          if (picked.length) appendLog('INFO', seatNo, `在庫が出ました: 対象 ${picked.length} 件`);
-          await finishPicked(picked, cfg);
-        } catch (e) {
-          appendLog('WARNING', seatNo, '在庫確認／カート追加エラー: ' + String(e && e.message || e));
-        }
-        return;
-      }
-      if (!keywords.length) return;
+      if (!cfg.buyAll && !keywords.length) return;
+      let products;
       try {
         const res = await seatFetch('products','/products.json?limit=250', { credentials: 'include', cache: 'no-store' });
         if (!res.ok) return;
         const data = await res.json();
-        const products = Array.isArray(data.products) ? data.products : [];
-        const picked = [];
-        for (const keyword of keywords) {
-          if (picked.length >= cfg.maxKinds) break;
-          // 書式: Z072 / Z072-2（SKU完全一致） / Z072:シーソルト（味指定） / 商品名:味
-          const [mainPart, variantPart] = keyword.split(/[:/]/).map((x) => (x || '').trim());
-          const kw = mainPart.toLowerCase();
-          const vw = (variantPart || '').toLowerCase();
-          let found = null;
-          for (const product of products) {
-            const productHay = [product.title, product.handle, product.tags].join(' ').toLowerCase();
-            if (excludes.some((x) => productHay.includes(x.toLowerCase()))) continue;
-            for (const variant of product.variants || []) {
-              if (!variant.available) continue;
-              const sku = String(variant.sku || '').toLowerCase();
-              const variantHay = [variant.title, variant.option1, variant.option2, variant.option3, variant.sku]
-                .join(' ').toLowerCase();
-              const mainMatch = sku === kw || productHay.includes(kw) || variantHay.includes(kw);
-              const variantMatch = !vw || variantHay.includes(vw);
-              if (mainMatch && variantMatch) { found = { product, variant, exact: sku === kw }; break; }
-            }
-            if (found && found.exact) break;
-            if (found) break;
-          }
-          if (found && !picked.some((x) => x.id === found.variant.id)) {
-            picked.push({ id: found.variant.id, sku: found.variant.sku || '', price: Number(found.variant.price) || 0, title: found.product.title + ' ' + (found.variant.title || '') });
-          }
+        products = Array.isArray(data.products) ? data.products : [];
+      } catch (e) {
+        appendLog('WARNING', seatNo, '在庫確認／カート追加エラー: ' + String(e && e.message || e));
+        return;
+      }
+      // 追加前に枠取り商品・売り切れを除去し、残り種類数から追加できる上限を出す
+      const prep = await prepareCart(cfg, products);
+      if (!prep) {
+        if (Date.now() - lastCartPrepFailAt >= 10000) {
+          lastCartPrepFailAt = Date.now();
+          appendLog('WARNING', seatNo, 'カート確認・除去に失敗したため、今回は追加しません（再試行します）');
         }
-        // 買取価格が設定されていれば利益順に並べ替え、最低利益未満を外す
-        const priceMap = {};
-        String(cfg.buybackPrices || '').split(/\n/).forEach((line) => {
-          const m = line.match(/^\s*(.+?)\s*[=:]\s*(\d+)/);
-          if (m) priceMap[m[1].toLowerCase()] = Number(m[2]);
-        });
-        if (Object.keys(priceMap).length) {
-          for (const item of picked) {
-            const key = Object.keys(priceMap).find((k) => item.title.toLowerCase().includes(k) || String(item.sku || '').toLowerCase().startsWith(k));
-            item.profit = key ? priceMap[key] - item.price : null;
+        return;
+      }
+      if (prep.capacity <= 0) {
+        appendLog('INFO', seatNo, 'カートはすでに最大種類数のため追加しません');
+        cartDone = true;
+        return;
+      }
+      const limit = prep.capacity;
+      const picked = [];
+      try {
+        if (cfg.buyAll) {
+          for (const product of products) {
+            if (picked.length >= limit) break;
+            const variant = (product.variants || []).find((v) => v.available && !prep.remainingIds.has(v.id));
+            if (variant) picked.push({ id: variant.id, title: product.title });
           }
-          const filtered = picked.filter((item) => item.profit == null || item.profit >= (Number(cfg.minProfit) || 0));
-          filtered.sort((a, b) => (b.profit ?? -Infinity) - (a.profit ?? -Infinity));
-          picked.length = 0;
-          picked.push(...filtered.slice(0, cfg.maxKinds));
+        } else {
+          for (const keyword of keywords) {
+            if (picked.length >= limit) break;
+            // 書式: Z072 / Z072-2（SKU完全一致） / Z072:シーソルト（味指定） / 商品名:味
+            const [mainPart, variantPart] = keyword.split(/[:/]/).map((x) => (x || '').trim());
+            const kw = mainPart.toLowerCase();
+            const vw = (variantPart || '').toLowerCase();
+            let found = null;
+            for (const product of products) {
+              const productHay = [product.title, product.handle, product.tags].join(' ').toLowerCase();
+              if (excludes.some((x) => productHay.includes(x.toLowerCase()))) continue;
+              for (const variant of product.variants || []) {
+                if (!variant.available) continue;
+                const sku = String(variant.sku || '').toLowerCase();
+                const variantHay = [variant.title, variant.option1, variant.option2, variant.option3, variant.sku]
+                  .join(' ').toLowerCase();
+                const mainMatch = sku === kw || productHay.includes(kw) || variantHay.includes(kw);
+                const variantMatch = !vw || variantHay.includes(vw);
+                if (mainMatch && variantMatch) { found = { product, variant, exact: sku === kw }; break; }
+              }
+              if (found && found.exact) break;
+              if (found) break;
+            }
+            // すでにカートにある商品は種類数を増やさないので追加対象から外す
+            if (found && prep.remainingIds.has(found.variant.id)) continue;
+            if (found && !picked.some((x) => x.id === found.variant.id)) {
+              picked.push({ id: found.variant.id, sku: found.variant.sku || '', price: Number(found.variant.price) || 0, title: found.product.title + ' ' + (found.variant.title || '') });
+            }
+          }
+          // 買取価格が設定されていれば利益順に並べ替え、最低利益未満を外す
+          const priceMap = {};
+          String(cfg.buybackPrices || '').split(/\n/).forEach((line) => {
+            const m = line.match(/^\s*(.+?)\s*[=:]\s*(\d+)/);
+            if (m) priceMap[m[1].toLowerCase()] = Number(m[2]);
+          });
+          if (Object.keys(priceMap).length) {
+            for (const item of picked) {
+              const key = Object.keys(priceMap).find((k) => item.title.toLowerCase().includes(k) || String(item.sku || '').toLowerCase().startsWith(k));
+              item.profit = key ? priceMap[key] - item.price : null;
+            }
+            const filtered = picked.filter((item) => item.profit == null || item.profit >= (Number(cfg.minProfit) || 0));
+            filtered.sort((a, b) => (b.profit ?? -Infinity) - (a.profit ?? -Infinity));
+            picked.length = 0;
+            picked.push(...filtered.slice(0, limit));
+          }
         }
         if (picked.length) appendLog('INFO', seatNo, `在庫が出ました: 対象 ${picked.length} 件`);
         await finishPicked(picked, cfg);
@@ -607,7 +695,6 @@
         // 次の周期で再試行
       }
     }
-
 
     async function verifyCart() {
       if (verifying || Date.now() - lastVerify < 8000) return;
@@ -626,7 +713,9 @@
         for (const product of data.products || []) {
           for (const variant of product.variants || []) available.set(variant.id, !!variant.available);
         }
-        const bad = items.filter((item) => available.has(item.variant_id) && !available.get(item.variant_id));
+        const frameIds = frameVariantIds(config());
+        const bad = items.filter((item) => frameIds.has(item.variant_id)
+          || (available.has(item.variant_id) && !available.get(item.variant_id)));
         if (!bad.length) {
           heartbeat({ cartVerifiedAt: Date.now(), cartItems: items.map((i) => i.product_title || i.title) });
           return;
@@ -862,6 +951,40 @@
     return { error: `入場リンク候補${Math.min(candidates.length, 12)}件を確認しましたが、すべて無効でした。トップページの商品がまだ出ていないか、リンク切れです。数分おいてもう一度スタートを押してください`, invalid };
   }
 
+  // スタート時にカートを空にする。昨日の商品が残っていると、そのまま
+  // 購入対象に混ざってしまう。ウィンドウを開く前（順番待ちに入る前）に
+  // メイン画面タブから行うので、順番・セッションには影響しない。
+  // すでに待機中の再押しではここを通らない（beginRunの冒頭で戻る）。
+  async function clearCart() {
+    let items = [];
+    try {
+      const res = await fetch('/cart.js', { credentials: 'include', cache: 'no-store' });
+      if (res.ok) {
+        const cart = await res.json();
+        items = Array.isArray(cart.items) ? cart.items : [];
+      }
+    } catch (_) {}
+    if (!items.length) return { ok: true, removed: [] };
+    try {
+      const res = await fetch('/cart/clear.js', { method: 'POST', credentials: 'include' });
+      if (res.ok) return { ok: true, removed: items };
+    } catch (_) {}
+    // clear.jsが使えない場合は1件ずつ数量0にする
+    for (const item of items) {
+      try {
+        const res = await fetch('/cart/change.js', {
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: item.key || item.variant_id, quantity: 0 }),
+        });
+        if (!res.ok) return { ok: false, removed: items };
+      } catch (_) {
+        return { ok: false, removed: items };
+      }
+    }
+    return { ok: true, removed: items };
+  }
+
   function startRun(immediate) {
     const cfg = config();
     const id = Date.now().toString(36);
@@ -964,10 +1087,7 @@
       const frameStatus = load('frameStatus', null);
       if (frameStatus && frameStatus.ok) lines.push(frameStatus.source === 'manual' ? `入場リンク: 手動 ${cfg.frameUrl}` : `入場リンク: 自動 ${frameStatus.name || ''} ${cfg.frameUrl}（有効確認済み）`);
       else lines.push(`入場リンク: ${cfg.frameUrl}`);
-      const sched = load('schedule', null);
-      if (sched) lines.push(`ウィンドウ時刻: 並び検知 ETA約${sched.etaMinutes}分 → 中心 ${fmtTime(sched.center)} に再計算`);
-      else lines.push(`ウィンドウ時刻: ${cfg.startTime}〜${cfg.endTime}（並び検知ETAが出たら再計算）`);
-      lines.push(`スタート目安: ${fmtHM(startGuideAt(cfg))}ごろ / 動き出し: ${fmtHM(movementStartAt(cfg))}（発売${MOVEMENT_LEAD_SEC / 60}分前）`);
+      // ウィンドウの時刻などの仕様が分かる表示は画面に出さない（ログには残る）
       lines.push('このタブを表に出したまま、画面を消さないでください');
     }
     const frameStatus0 = load('frameStatus', null);
@@ -1008,16 +1128,14 @@
       let text;
       if (info && info.runId === run.id) {
         text = STATE_LABEL[info.state] || info.state;
-        if (info.eta && info.eta.etaSeconds != null) text += ` / ETA約${Math.ceil(info.eta.etaSeconds/60)}分 → 通過予想 ${fmtTime(info.eta.predictedPassAt)}`;
-        if (info.frameAt) text += ` / 入場 ${fmtTime(info.frameAt)}`;
-        if (info.passedAt) text += ` → 通過 ${fmtTime(info.passedAt)}`;
+        if (info.eta && info.eta.etaSeconds != null) text += ` / ETA約${Math.ceil(info.eta.etaSeconds/60)}分`;
         if (Date.now() - info.at > 15000) text += ` / 未確認（${Math.round((Date.now()-info.at)/1000)}秒更新なし）`;
         if (info.cart) text += ` / カート: ${info.cart.join('、')}`;
         if (info.removedSoldout) text += ` / 売り切れ除去: ${info.removedSoldout.join('、')}`;
       } else if (opened && opened.id === run.id) {
         text = opened.state === 'ok' ? 'タブを開きました' : `開始エラー: ${opened.err || opened.state}`;
       } else if (open && open.id === run.id) {
-        text = `${fmtTime(open.at)} に開く予定`;
+        text = '開く準備中';
       } else {
         text = '未設定';
       }
@@ -1039,27 +1157,46 @@
     panel.style.setProperty('-webkit-text-fill-color', '#43265F', 'important');
     panel.innerHTML = `
       <div id="mj-view-settings">
-        <h2>購入サポート（iPhone）</h2>
-        <div class="mj-version">v${VERSION}</div>
-        <div id="mj-update"></div>
-        <div id="mj-update-opener"></div>
-        <div style="text-align:left;background:#F8F2FF !important;background-color:#F8F2FF !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;border-radius:20px;padding:12px 14px;margin-bottom:10px;font-size:14px;line-height:1.5">スタート目安は ${fmtHM(startGuideAt(cfg))}ごろです。動き出し（監視・ETA再計算）は ${fmtHM(movementStartAt(cfg))} からで、ウィンドウ時刻は ${cfg.startTime}〜${cfg.endTime} のままです。</div>
-        <label>買う商品のキーワード（改行か「、」で区切る。どれか1つでも含む商品を買う）</label>
-        <textarea id="mj-keywords" rows="3">${cfg.keywords}</textarea>
-        <div id="mj-keyword-note" style="text-align:left;background:#F8F2FF !important;background-color:#F8F2FF !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;border-radius:20px;padding:12px 14px;margin-top:8px;font-size:14px;line-height:1.5">キーワード・絞り込み・個数の変更は自動保存されます。再スタートは不要です（ウィンドウはそのまま）。入場リンクを変えた場合だけ再スタートが必要です。</div>
-        <div id="mj-save-status" style="text-align:left;font-size:13px;min-height:20px;margin-top:4px"></div>
-        <label class="mj-check"><input id="mj-buyall" type="checkbox" ${cfg.buyAll ? 'checked' : ''}> 絞り込まない（出た商品を全部買う）</label>
-        <label>1商品あたりの個数</label>
-        <div class="mj-qty">
-          ${[1,2,3].map(n=>`<label><input type="radio" name="mj-qty-radio" value="${n}" ${cfg.quantity===n?'checked':''}> ${n}個</label>`).join('')}
+        <div class="mj-head">
+          <h2>購入サポート（iPhone）</h2>
+          <div class="mj-version">v${VERSION}</div>
         </div>
-        <label>入場リンク（手動・空なら自動取得）</label>
-        <input id="mj-frameurl" type="url" inputmode="url" placeholder="https://www.mellojoyjapan.com/cart/○○:1" value="${String(cfg.manualFrameUrl || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')}" style="width:100%;box-sizing:border-box;padding:13px 15px;border-radius:20px;border:2px solid #D8BFFF;background:#FFFFFF !important;background-color:#FFFFFF !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;margin-bottom:14px;font-size:15px">
-        <div id="mj-start-status" style="display:none;text-align:center;font-weight:800;font-size:20px;line-height:1.4;background:#F8F2FF !important;background-color:#F8F2FF !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;border-radius:999px;padding:14px 12px;margin-bottom:12px"></div>
-        <button id="mj-standby" class="primary">待機をスタート</button>
-        <button id="mj-now" style="width:100%">いますぐスタート</button>
-        <button id="mj-return-tower" style="width:100%">メイン画面へ</button>
-        <button id="mj-hide2" style="width:100%">閉じる</button>
+        <div class="mj-updates">
+          <div id="mj-update"></div>
+          <div id="mj-update-opener"></div>
+        </div>
+
+        <div class="mj-step">
+          <div class="mj-step-head"><span class="mj-step-no">1</span><span class="mj-step-title">ほしいものメモ</span></div>
+          <div class="mj-step-sub">名前や型番の一部でOK。改行か「、」で区切ると、どれか1つでも含む商品を買います。</div>
+          <textarea id="mj-keywords" rows="3" placeholder="例：スフレ&#10;例：Z072">${cfg.keywords}</textarea>
+          <label class="mj-toggle"><span>全部おまかせ<small>絞り込まず、出た商品を買う</small></span><input id="mj-buyall" type="checkbox" ${cfg.buyAll ? 'checked' : ''}></label>
+          <label style="margin-top:16px">1商品あたりの個数</label>
+          <div class="mj-qty">
+            ${[1,2,3].map(n=>`<label><input type="radio" name="mj-qty-radio" value="${n}" ${cfg.quantity===n?'checked':''}> ${n}個</label>`).join('')}
+          </div>
+          <div id="mj-save-status" style="text-align:left;font-size:13px;min-height:20px;margin-top:10px"></div>
+        </div>
+
+        <div class="mj-step">
+          <div class="mj-step-head"><span class="mj-step-no">2</span><span class="mj-step-title">入場リンク</span></div>
+          <div class="mj-step-sub">空のままでOK（自動で探します）。自分で入れた場合はそちらを使います。</div>
+          <input id="mj-frameurl" type="url" inputmode="url" placeholder="https://www.mellojoyjapan.com/cart/○○:1" value="${String(cfg.manualFrameUrl || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')}" style="width:100%;box-sizing:border-box;padding:13px 15px;border-radius:20px;border:2px solid #D8BFFF;background:#FFFFFF !important;background-color:#FFFFFF !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;font-size:15px">
+          <div id="mj-keyword-note" style="text-align:left;font-size:13px;line-height:1.6;color:#7A5C99 !important;-webkit-text-fill-color:#7A5C99 !important;margin-top:12px">メモ・おまかせ・個数の変更は自動保存されます。再スタートは不要です（ウィンドウはそのまま）。入場リンクを変えた場合だけ再スタートが必要です。</div>
+        </div>
+
+        <div class="mj-startcard">
+          <div id="mj-start-status" style="display:none;text-align:center;font-weight:800;font-size:20px;line-height:1.4;background:#FFFFFF !important;background-color:#FFFFFF !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;border-radius:999px;padding:14px 12px;margin-bottom:12px"></div>
+          <div class="mj-startrow">
+            <button id="mj-standby" class="primary">待機をスタート</button>
+            <button id="mj-now">いますぐスタート</button>
+          </div>
+          <div style="text-align:center;font-size:13px;line-height:1.6;color:#65467F !important;-webkit-text-fill-color:#65467F !important;margin-top:12px">発売前にスタートして、この画面を開いたまま待ってください。</div>
+        </div>
+        <div class="mj-subrow">
+          <button id="mj-return-tower">メイン画面へ</button>
+          <button id="mj-hide2">閉じる</button>
+        </div>
 
       </div>
       <div id="mj-view-tower" style="display:none">
@@ -1118,7 +1255,7 @@
         }
         const eta = info.eta;
         const etaText = eta && eta.etaSeconds != null
-          ? `ETA約${Math.ceil(eta.etaSeconds/60)}分 → 通過予想 ${fmtTime(eta.predictedPassAt)}`
+          ? `ETA約${Math.ceil(eta.etaSeconds/60)}分`
           : 'ETA未取得（予測なし）';
         let errorText = '';
         if (info.passedAt && eta && eta.predictedPassAt) {
@@ -1168,8 +1305,8 @@
         }
         if (payable.length) {
           // メイン画面の上部に決済OKのウィンドウ番号を大きく出す
-          banner.textContent = `▶ 決済OK　${payable.map((n) => 'No.' + n).join('・')}`;
-          banner.style.cssText = 'background:linear-gradient(90deg,#D3B3FF,#B388F5) !important;background-color:#B388F5 !important;color:#35184F !important;-webkit-text-fill-color:#35184F !important;border-radius:999px;padding:20px 12px;text-align:center;font-weight:900;font-size:40px;line-height:1.3;margin-bottom:10px;box-shadow:0 10px 24px rgba(139,92,196,.28)';
+          banner.textContent = `▶ 決済OK: ${payable.join('・')}`;
+          banner.style.cssText = 'background:linear-gradient(90deg,#D3B3FF,#B388F5) !important;background-color:#B388F5 !important;color:#35184F !important;-webkit-text-fill-color:#35184F !important;border-radius:999px;padding:12px 12px;text-align:center;font-weight:900;font-size:24px;line-height:1.35;margin-bottom:10px;box-shadow:0 8px 20px rgba(139,92,196,.24)';
         } else if (runNow && serverNow() >= releaseAt) {
           banner.textContent = '決済OKのウィンドウ: まだありません';
           banner.style.cssText = 'background:rgba(255,255,255,.96) !important;background-color:rgba(255,255,255,.96) !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;border-radius:999px;padding:16px 12px;text-align:center;font-weight:900;font-size:26px;line-height:1.35;margin-bottom:10px;box-shadow:0 8px 20px rgba(139,92,196,.18)';
@@ -1263,11 +1400,7 @@
         if (activeRun && activeRun.active && (!manualBefore || manualBefore === (frameStatusBefore && frameStatusBefore.url) || manualBefore === formBefore.frameUrl)) {
           appendLog('WARNING', 0, '既にスタンバイ中のため、再開始しませんでした（席はそのまま）');
           const seatsNow = Math.min(12, Math.max(1, Number(formBefore.seats) || 8));
-          const firstOpen = load('open:1', null);
-          const lastOpen = load('open:' + seatsNow, null);
-          const range = firstOpen && lastOpen && firstOpen.id === activeRun.id && lastOpen.id === activeRun.id
-            ? ` ${fmtHM(firstOpen.at)}〜${fmtHM(lastOpen.at)}` : '';
-          setProgress('done', `✅ 待機中 ${seatsNow}ウィンドウ${range}（開始済み・ウィンドウはそのまま）`);
+          setProgress('done', `✅ 待機中 ${seatsNow}ウィンドウ（開始済み・ウィンドウはそのまま）`);
           restoreButtons();
           beginning = false;
           showTower(); refreshStatus();
@@ -1289,6 +1422,15 @@
           save('frameStatus', { ok: false, error: (auto && auto.error) || '入場リンクを取得できませんでした', at: Date.now() });
           return fail((auto && auto.error) || '入場リンクを取得できませんでした');
         }
+        setProgress('opening', 'カートを空にしています…');
+        await paintOnce();
+        const cleared = await clearCart();
+        if (!cleared.ok) {
+          return fail('カートを空にできませんでした。カートを手動で空にしてから、もう一度スタートしてください');
+        }
+        appendLog('INFO', 0, cleared.removed.length
+          ? `カートを空にしました（${cleared.removed.length}種類: ${cleared.removed.map((i) => i.product_title || i.title).join('、')}）`
+          : 'カートはすでに空でした');
         setProgress('opening', immediate ? 'ウィンドウを開いています…' : 'ウィンドウを開く予約をしています…');
         await paintOnce();
         const c = config(); c.frameUrl = auto.url; save('config', c);
@@ -1307,7 +1449,7 @@
         appendLog('INFO', 0, `販売開始: ${rel.getMonth() + 1}/${rel.getDate()} ${c.releaseTime} / タブ ${started.times.length} 個 / 1 商品 ${c.quantity} 個・最大 ${c.maxKinds} 種類`);
         appendLog('INFO', 0, `購入リストのキーワード: ${c.buyAll ? '絞り込まない（出た商品を全部買う）' : splitWords(c.keywords).join('、')}`);
         appendLog('INFO', 0, `枠取り用の商品: ${auto.name || auto.url}（${auto.source === 'manual' ? '手動' : '自動'}）`);
-        setProgress('done', `✅ 待機中 ${started.times.length}ウィンドウ ${fmtHM(started.times[0])}〜${fmtHM(started.times[started.times.length - 1])}`);
+        setProgress('done', `✅ 待機中 ${started.times.length}ウィンドウ`);
         restoreButtons();
         beginning = false;
         localStorage.removeItem(PREFIX + 'beginLock');
