@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mellojoy iPhone 席取り補助（本体・8席）
 // @namespace    https://www.mellojoyjapan.com/
-// @version      1.26.0
+// @version      1.27.0
 // @description  iPhone / iPad Safari（Userscripts）用。席タブを時間差で開き、状態表示と12:00のカート投入を補助します。支払いは押しません。
 // @match        https://www.mellojoyjapan.com/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
   'use strict';
 
   const PREFIX = 'mjown:';
-  const VERSION = '1.26.0';
+  const VERSION = '1.27.0';
   // 動き出しは発売76分前（12:00発売なら10:44）。スタート目安はその少し前（10:35ごろ）。
   const MOVEMENT_LEAD_SEC = 4560;
   const START_GUIDE_LEAD_SEC = 5100;
@@ -358,32 +358,230 @@
   if (isSeat) {
     let cartDone = false;
 
-    // fetch / XMLHttpRequest を監視して queueEtaSeconds を拾う
-    function recordEta(seconds, source) {
-      if (!Number.isFinite(seconds)) return;
-      const prev = load('eta:' + seatNo, null);
-      const entry = { etaSeconds: seconds, at: Date.now(), predictedPassAt: Date.now() + seconds * 1000, source };
-      const history = prev && prev.runId === runId && Array.isArray(prev.history) ? prev.history : [];
-      history.push(entry);
-      save('eta:' + seatNo, Object.assign({ runId, seat: seatNo, firstEtaAt: prev && prev.firstEtaAt || entry.at }, entry, { history: history.slice(-100) }));
-    }
-    function scanEta(text, source) {
-      const m = String(text || '').match(/queueEtaSeconds"?\s*[:=]\s*(\d+(?:\.\d+)?)/);
-      if (m) recordEta(Number(m[1]), source);
-    }
+    // ===== ETA監視（記録専用・追加通信なし） =====
+    // 順番待ち通信の応答と画面表示を読むだけ。購入・カート・席時刻には使わない。
+    // 既存のETAプローブ（メイン画面側・席時刻再計算）とは別に、予想と実績の誤差を残す。
+    // 保存キーは etaMon: で分け、再スタートで消える eta: とは競合させない。
+    const ETA_MON_STALE_SEC = 90;    // この秒数ETAが確認できなければ予想を表示しない
+    const ETA_MON_ALERT_SEC = 60;    // ETAが取れない状態が続いたら通知として記録する
+    const ETA_MON_GAP_SEC = 15;      // 計測が空いたら「止まっていた」と記録する
+    const ETA_MON_RESUME_SEC = 60;   // 止まった直後の通過は時刻を確定させない
+    let etaMonIncoming = null;       // 次の計測で記録するETA {at,lo,hi,src} / {none:true}
+    let etaMonCommOk = 0;
+    let etaMonCommError = null;
+    let etaMonPollContinueAt = 0;
+
+    function etaMonValidSeconds(n) { return Number.isFinite(n) && n >= 0 && n <= 86400; }
     function isQueuePoll(url) {
       return /queue\/poll|throttle|ThrottlePoll/i.test(String(url || ''));
     }
+    // 画面表示「約○分」「○〜○分」を読む。上限のない表示（○分以上）は予想に使わない
+    function readDisplayedEta(text) {
+      const t = String(text || '').normalize('NFKC');
+      if (/\d+\s*(分|時間)\s*以上/.test(t)) return null;
+      let m = /(\d+)\s*[〜~\-–]\s*(\d+)\s*分/.exec(t);
+      if (m) {
+        const lo = Number(m[1]) * 60, hi = Number(m[2]) * 60;
+        return etaMonValidSeconds(hi) && lo <= hi ? { lo, hi } : null;
+      }
+      m = /(\d+)\s*分\s*未満/.exec(t);
+      if (m) return { lo: 0, hi: Number(m[1]) * 60 };
+      m = /約\s*(\d+)\s*分/.exec(t) || /予想待ち時間[^0-9]{0,12}(\d+)\s*分/.exec(t);
+      if (m && etaMonValidSeconds(Number(m[1]) * 60)) return { lo: Number(m[1]) * 60, hi: Number(m[1]) * 60 };
+      return null;
+    }
+    function etaMonState(state) {
+      // 順番待ち通信が続いている間は、画面判定が決済寄りでも監視上は待機中として扱う
+      if ((state === 'checkout' || state === 'soldout') && Date.now() - etaMonPollContinueAt < 20000) return 'QUEUE';
+      return { queue: 'QUEUE', checkout: 'CHECKOUT', cart: 'CART', stock: 'STOCK', soldout: 'STOCK', done: 'THANKS' }[state] || 'UNKNOWN';
+    }
+    function etaMonEvent(sess, now, type, message) {
+      sess.events.push([now, type, message]);
+      if (sess.events.length > 60) sess.events.splice(0, sess.events.length - 60);
+    }
+    function etaMonArchive(sess) {
+      if (!sess || sess.archivedAt) return;
+      sess.archivedAt = Date.now();
+      const hist = load('etaMon:hist:' + seatNo, []);
+      const list = (Array.isArray(hist) ? hist : []).filter((x) => x && x.id !== sess.id);
+      list.push(sess);
+      save('etaMon:hist:' + seatNo, list.slice(-40));
+    }
+    function etaMonNewSession(kind, now) {
+      return {
+        id: runId + ':' + seatNo + ':' + now.toString(36), runId, seat: seatNo, kind,
+        startedAt: now, enteredAt: kind === 'queue' ? now : null,
+        state: '', seenAt: now, lastQueueAt: null, gap: null,
+        firstEta: null, latestEta: null, lastEta: null, preds: [],
+        passCandidate: null, passedAt: null, passFrom: null, passExact: null,
+        comm: { okAt: 0, error: null }, states: [], events: [],
+        etaMissingSince: 0, etaAlerted: false, commAlerted: false, archivedAt: null,
+      };
+    }
+    // 従来の eta:席（状態表示用）にも最新値を残す
+    function recordLegacyEta(eta) {
+      const seconds = Math.round((eta.lo + eta.hi) / 2);
+      const prev = load('eta:' + seatNo, null);
+      const entry = { etaSeconds: seconds, at: eta.at, predictedPassAt: eta.at + seconds * 1000, source: eta.src };
+      const history = prev && prev.runId === runId && Array.isArray(prev.history) ? prev.history : [];
+      history.push(entry);
+      save('eta:' + seatNo, Object.assign({ runId, seat: seatNo, firstEtaAt: prev && prev.runId === runId && prev.firstEtaAt || entry.at }, entry, { history: history.slice(-100) }));
+    }
+    function etaMonRecordEta(sess, eta) {
+      sess.latestEta = Object.assign({ seenAt: eta.at }, eta);
+      sess.lastEta = sess.latestEta;
+      if (!sess.firstEta) sess.firstEta = sess.latestEta;
+      const mid = eta.at + (eta.lo + eta.hi) * 500;
+      const last = sess.preds[sess.preds.length - 1];
+      const moved = !last || Math.abs((last[0] + (last[1] + last[2]) * 500) - mid) >= 5000;
+      if (moved || eta.at - last[0] >= 30000) sess.preds.push([eta.at, eta.lo, eta.hi, eta.src]);
+      if (sess.preds.length > 200) {
+        const half = sess.preds.length >> 1;
+        sess.preds = sess.preds.filter((_, idx) => idx >= half || idx % 2 === 0);
+      }
+      recordLegacyEta(eta);
+    }
+    function etaMonApplyEta(sess, text, now) {
+      if (etaMonIncoming) {
+        if (etaMonIncoming.none) sess.latestEta = null;
+        else etaMonRecordEta(sess, etaMonIncoming);
+        etaMonIncoming = null;
+        return;
+      }
+      const current = sess.latestEta;
+      const fresh = current && now - current.seenAt <= ETA_MON_STALE_SEC * 1000;
+      if (fresh && current.src !== 'display') return;
+      if (sess.comm.okAt && now - sess.comm.okAt > ETA_MON_STALE_SEC * 1000) return;
+      const shown = readDisplayedEta(text);
+      if (!shown) { if (current && current.src === 'display') sess.latestEta = null; return; }
+      if (fresh && current.lo === shown.lo && current.hi === shown.hi && now - current.at < 60000) { current.seenAt = now; return; }
+      etaMonRecordEta(sess, { at: now, lo: shown.lo, hi: shown.hi, src: 'display' });
+    }
+    function etaMonCurrentEta(sess, now) {
+      const e = sess && sess.state === 'QUEUE' && sess.latestEta;
+      if (!e || now - e.seenAt > ETA_MON_STALE_SEC * 1000) return null;
+      return e;
+    }
+    // 実通過は画面の切り替わりだけで判定し、ETAが0になっても通過とは扱わない
+    function etaMonitorUpdate(state, text) {
+      const run = load('run', null);
+      if (!run || !run.active || run.id !== runId) return null;
+      const now = Date.now();
+      const monState = etaMonState(state);
+      let sess = load('etaMon:seat:' + seatNo, null);
+      if (sess && (sess.runId !== runId || now - sess.startedAt > 6 * 60 * 60 * 1000)) {
+        etaMonArchive(sess);
+        sess = null;
+      }
+      if (monState === 'QUEUE' && (!sess || sess.passedAt || sess.kind === 'direct')) {
+        if (sess) etaMonArchive(sess);
+        sess = etaMonNewSession('queue', now);
+      }
+      if (!sess && ['CHECKOUT', 'STOCK', 'CART', 'THANKS'].includes(monState)) {
+        sess = etaMonNewSession('direct', now);
+      }
+      if (!sess) return null;
+      if (now - sess.seenAt > ETA_MON_GAP_SEC * 1000 && sess.state) {
+        sess.gap = { from: sess.seenAt, to: now };
+        etaMonEvent(sess, now, 'info', '計測が止まっていました（裏のタブ・画面オフなど）');
+      }
+      sess.seenAt = now;
+      if (etaMonCommOk > sess.comm.okAt) sess.comm.okAt = etaMonCommOk;
+      sess.comm.error = etaMonCommError;
+      if (monState !== sess.state) {
+        sess.states.push([now, monState]);
+        if (sess.states.length > 100) sess.states.shift();
+        sess.state = monState;
+      }
+      if (monState === 'QUEUE') {
+        sess.lastQueueAt = now;
+        sess.passCandidate = null;
+        etaMonApplyEta(sess, text, now);
+      }
+      let justPassed = false;
+      if (sess.kind === 'queue' && !sess.passedAt && ['CHECKOUT', 'STOCK', 'THANKS'].includes(monState)) {
+        if (!sess.passCandidate) sess.passCandidate = now;
+        else if (now - sess.passCandidate >= 1500) {
+          sess.passedAt = sess.passCandidate;
+          const resumed = sess.gap && sess.passedAt - sess.gap.to <= ETA_MON_RESUME_SEC * 1000;
+          sess.passFrom = resumed ? Math.min(sess.gap.from, sess.lastQueueAt || sess.passedAt) : (sess.lastQueueAt || sess.passedAt);
+          sess.passExact = sess.passedAt - sess.passFrom <= ETA_MON_GAP_SEC * 1000;
+          etaMonEvent(sess, now, 'pass', '順番待ちを通過しました');
+          justPassed = true;
+        }
+      }
+      if (monState === 'QUEUE' && !etaMonCurrentEta(sess, now)) {
+        if (!sess.etaMissingSince) sess.etaMissingSince = now;
+        if (!sess.etaAlerted && now - sess.etaMissingSince >= ETA_MON_ALERT_SEC * 1000) {
+          sess.etaAlerted = true;
+          etaMonEvent(sess, now, 'error', 'ETAを取得できません');
+        }
+      } else {
+        if (sess.etaAlerted && monState === 'QUEUE') etaMonEvent(sess, now, 'info', 'ETAの取得が再開しました');
+        sess.etaMissingSince = 0;
+        sess.etaAlerted = false;
+      }
+      if (etaMonCommError && !sess.commAlerted) {
+        sess.commAlerted = true;
+        etaMonEvent(sess, now, 'error', '順番待ちの通信エラー（' + etaMonCommError.text + '）');
+      }
+      if (!etaMonCommError && sess.commAlerted) {
+        sess.commAlerted = false;
+        etaMonEvent(sess, now, 'info', '順番待ちの通信が回復しました');
+      }
+      save('etaMon:seat:' + seatNo, sess);
+      if (justPassed) etaMonArchive(sess);
+      return {
+        state: sess.state, kind: sess.kind,
+        firstEta: sess.firstEta, latestEta: sess.latestEta, lastEta: sess.lastEta,
+        passedAt: sess.passedAt, passFrom: sess.passFrom, passExact: sess.passExact,
+        commError: sess.comm.error, etaAlerted: sess.etaAlerted, seenAt: sess.seenAt,
+      };
+    }
+    function etaMonReadQueueResponse(status, text) {
+      const now = Date.now();
+      if (status >= 400) {
+        etaMonCommError = { at: now, text: 'HTTP ' + status };
+      } else {
+        etaMonCommOk = now;
+        etaMonCommError = null;
+        const body = String(text || '');
+        if (/PollComplete/.test(body) && !/PollContinue/.test(body)) etaMonPollContinueAt = 0;
+        const m = /queueEtaSeconds\\?"?\s*:\s*(null|-?\d+(?:\.\d+)?)/.exec(body);
+        if (/PollContinue/.test(body) || m) etaMonPollContinueAt = now;
+        if (m) {
+          const sec = m[1] === 'null' ? NaN : Number(m[1]);
+          etaMonIncoming = etaMonValidSeconds(sec) ? { at: now, lo: sec, hi: sec, src: 'poll' } : { none: true };
+        }
+      }
+      try { etaMonitorUpdate(detectState(), pageText()); } catch (_) {}
+    }
+    function etaMonReadQueueFailure(message) {
+      // 画面が切り替わる時の中断を通信エラーと数えないよう、少し待ってから記録する
+      setTimeout(() => {
+        if (etaMonCommOk && Date.now() - etaMonCommOk < 1500) return;
+        etaMonCommError = { at: Date.now(), text: message };
+        try { etaMonitorUpdate(detectState(), pageText()); } catch (_) {}
+      }, 1500);
+    }
+    // fetch / XMLHttpRequest の応答を読むだけ（自分からは通信しない・元の応答はそのまま返す）
     const origFetch = window.fetch;
     if (origFetch && !window.__mjownFetchHooked) {
       window.__mjownFetchHooked = true;
-      window.fetch = async function (...args) {
-        const res = await origFetch.apply(this, args);
+      window.fetch = function (...args) {
+        const result = origFetch.apply(this === undefined ? window : this, args);
         try {
           const url = typeof args[0] === 'string' ? args[0] : args[0] && args[0].url;
-          if (isQueuePoll(url)) res.clone().text().then((t) => scanEta(t, 'fetch')).catch(() => {});
+          if (isQueuePoll(url) && result && typeof result.then === 'function') {
+            result.then((res) => {
+              try {
+                const status = res.status;
+                res.clone().text().then((t) => etaMonReadQueueResponse(status, t), () => {});
+              } catch (_) {}
+            }, (err) => { if (!err || err.name !== 'AbortError') etaMonReadQueueFailure('つながりません'); });
+          }
         } catch (_) {}
-        return res;
+        return result;
       };
     }
     const OrigXHR = window.XMLHttpRequest;
@@ -398,8 +596,12 @@
       OrigXHR.prototype.send = function (...args) {
         if (isQueuePoll(this.__mjownUrl)) {
           this.addEventListener('load', () => {
-            try { scanEta(this.responseText, 'xhr'); } catch (_) {}
+            let text = '';
+            try { text = this.responseType === 'json' ? JSON.stringify(this.response) : this.responseText; } catch (_) {}
+            etaMonReadQueueResponse(this.status, text);
           });
+          this.addEventListener('error', () => etaMonReadQueueFailure('つながりません'));
+          this.addEventListener('timeout', () => etaMonReadQueueFailure('時間切れ'));
         }
         return origSend.apply(this, args);
       };
@@ -413,7 +615,8 @@
 
     function heartbeat(extra) {
       const state = detectState();
-      const waitMatch = pageText().match(/約\s*(\d+)\s*分/);
+      const displayedEta = readDisplayedEta(pageText());
+      const waitMatch = displayedEta ? [null, String(Math.ceil(displayedEta.hi / 60))] : null;
       const prev = load('seat:' + seatNo, null);
       const frameAt = (load('open:' + seatNo, {}) || {}).at || null;
       const text = pageText();
@@ -445,10 +648,12 @@
           if (prev[k] !== undefined) preserved[k] = prev[k];
         });
       }
+      const etaMon = etaMonitorUpdate(state, text);
       save('seat:' + seatNo, Object.assign({
         runId, seat: seatNo, state, url: location.href, at: Date.now(), frameAt, passedAt, queueEnteredAt, sessionSuspect, lastNormalAt, lastSeenAt: Date.now(), lastCommOkAt, abnormalHistory: history.slice(-20), health, commSuspect: prev && prev.runId === runId ? (prev.commSuspect || null) : null, lastCommAt: prev && prev.runId === runId ? (prev.lastCommAt || null) : null,
         waitMinutes: waitMatch ? Number(waitMatch[1]) : null,
         eta: load('eta:' + seatNo, null),
+        etaMon,
       }, preserved, extra || {}));
       return state;
     }
@@ -947,6 +1152,13 @@
     }
 
     const start = () => {
+      // 開いた時点のページ内にETAがあれば、最初の値として使う
+      try {
+        if (!etaMonIncoming && detectState() === 'queue') {
+          const m = /queueEtaSeconds(?:\\?"|&quot;)?\s*:\s*(\d+(?:\.\d+)?)/.exec(document.documentElement.innerHTML);
+          if (m && etaMonValidSeconds(Number(m[1]))) etaMonIncoming = { at: Date.now(), lo: Number(m[1]), hi: Number(m[1]), src: 'page' };
+        }
+      } catch (_) {}
       syncClock(); tick(); setInterval(tick, 2000);
       // 裏タブでタイマーが止まっていても、表に戻った瞬間に表示を切り替える
       document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
@@ -1214,7 +1426,7 @@
       let text;
       if (info && info.runId === run.id) {
         text = STATE_LABEL[info.state] || info.state;
-        if (info.eta && info.eta.etaSeconds != null) text += ` / ETA約${Math.ceil(info.eta.etaSeconds/60)}分`;
+        if (info.state === 'queue' && info.eta && info.eta.etaSeconds != null && Date.now() - (info.eta.at || 0) <= 90000) text += ` / ETA約${Math.ceil(info.eta.etaSeconds/60)}分`;
         if (Date.now() - info.at > 15000) text += ` / 未確認（${Math.round((Date.now()-info.at)/1000)}秒更新なし）`;
         if (info.cart) text += ` / カート: ${info.cart.join('、')}`;
         if (info.removedSoldout) text += ` / 売り切れ除去: ${info.removedSoldout.join('、')}`;
@@ -1228,6 +1440,70 @@
       lines.push(`No.${seat}: ${text}`);
     }
     return lines.join('\n');
+  }
+
+
+  // ===== ETA監視の表示・記録コピー（メイン画面側・記録専用） =====
+  const ETA_MON_SOURCE = { poll: '順番待ちの通信', page: 'ページ内の値', display: '画面表示（分単位）' };
+  function etaMonSpan(sec) {
+    const v = Math.max(0, Math.round(Math.abs(sec)));
+    const h = Math.floor(v / 3600), m = Math.floor(v % 3600 / 60), r = v % 60;
+    if (h) return h + '時間' + m + '分';
+    if (m) return m + '分' + String(r).padStart(2, '0') + '秒';
+    return r + '秒';
+  }
+  function etaMonPredMid(eta) { return eta.at + (eta.lo + eta.hi) * 500; }
+  function etaMonPredText(eta) {
+    const lo = eta.at + eta.lo * 1000, hi = eta.at + eta.hi * 1000;
+    if (eta.src === 'display') return fmtHM(lo) + (eta.lo === eta.hi ? 'ごろ' : '〜' + fmtHM(hi));
+    return fmtTime(lo);
+  }
+  function etaMonEtaText(eta) {
+    if (eta.lo !== eta.hi) return Math.round(eta.lo / 60) + '〜' + Math.round(eta.hi / 60) + '分';
+    return eta.src === 'display' ? '約' + Math.round(eta.lo / 60) + '分' : etaMonSpan(eta.lo);
+  }
+  function etaMonResult(sess) {
+    if (!sess || sess.kind !== 'queue' || !sess.passedAt) return null;
+    return {
+      wait: (sess.passedAt - sess.enteredAt) / 1000,
+      exact: !!sess.passExact,
+      first: sess.firstEta ? (sess.passedAt - etaMonPredMid(sess.firstEta)) / 1000 : null,
+      last: sess.lastEta ? (sess.passedAt - etaMonPredMid(sess.lastEta)) / 1000 : null,
+    };
+  }
+  function etaMonAllSessions() {
+    const cfg = config();
+    const byId = new Map();
+    for (let seat = 1; seat <= Math.max(cfg.seats, 8); seat++) {
+      const hist = load('etaMon:hist:' + seat, []);
+      if (Array.isArray(hist)) for (const sess of hist) if (sess && sess.id) byId.set(sess.id, sess);
+      const cur = load('etaMon:seat:' + seat, null);
+      if (cur && cur.id) byId.set(cur.id, cur);
+    }
+    return [...byId.values()].sort((a, b) => (a.startedAt || 0) - (b.startedAt || 0));
+  }
+  function etaMonExportText() {
+    const day = (ts) => ts ? logDateKey(ts) : '';
+    const rows = [['日付', 'ウィンドウ', '種別', '列に入った時刻', 'ETA初回取得', '初回ETA秒', '初回予想', '最終予想', '実際の通過', '通過時刻の確度', '実際の待ち秒', '初回予想の誤差秒', '最終予想の誤差秒']];
+    const preds = [['日付', 'ウィンドウ', '列に入った時刻', '取得時刻', 'ETA秒', '予想時刻', '取得元']];
+    for (const sess of etaMonAllSessions()) {
+      const r = etaMonResult(sess);
+      const etaSec = (e) => e.lo === e.hi ? e.lo : e.lo + '-' + e.hi;
+      rows.push([
+        day(sess.startedAt), 'No.' + sess.seat, sess.kind === 'queue' ? '順番待ちあり' : '順番待ちなし',
+        sess.enteredAt ? fmtTime(sess.enteredAt) : fmtTime(sess.startedAt),
+        sess.firstEta ? fmtTime(sess.firstEta.at) : '', sess.firstEta ? etaSec(sess.firstEta) : '',
+        sess.firstEta ? fmtTime(etaMonPredMid(sess.firstEta)) : '', sess.lastEta ? fmtTime(etaMonPredMid(sess.lastEta)) : '',
+        sess.passedAt ? fmtTime(sess.passedAt) : '', r ? (r.exact ? '確定' : fmtTime(sess.passFrom) + '以降') : '',
+        r ? Math.round(r.wait) : '', r && r.first != null ? Math.round(r.first) : '', r && r.last != null ? Math.round(r.last) : '',
+      ]);
+      for (const pr of sess.preds || []) {
+        const e = { at: pr[0], lo: pr[1], hi: pr[2] };
+        preds.push([day(pr[0]), 'No.' + sess.seat, sess.enteredAt ? fmtTime(sess.enteredAt) : '', fmtTime(pr[0]), etaSec(e), fmtTime(etaMonPredMid(e)), ETA_MON_SOURCE[pr[3]] || pr[3]]);
+      }
+    }
+    const tsv = (table) => table.map((r) => r.join('\t')).join('\n');
+    return 'ETA監視記録 v' + VERSION + '（' + logDateKey(Date.now()) + ' ' + fmtTime(Date.now()) + '）\n\n' + tsv(rows) + '\n\n[予測履歴]\n' + tsv(preds);
   }
 
   function buildPanel() {
@@ -1304,6 +1580,7 @@
         <div>
           <button id="mj-change">設定を変える</button>
           <button id="mj-copylog">ログをコピー</button>
+          <button id="mj-copyeta">ETA記録をコピー</button>
         </div>
         <button id="mj-stop" class="danger">停止する</button>
         <button id="mj-hide3">閉じる</button>
@@ -1340,30 +1617,60 @@
       if (!el) return;
       const cfg2 = config();
       const run2 = load('run', null);
-      const color = { queue: '#B388F5', checkout: '#7A4FB5', cart: '#9B6FE0', stock: '#C65D8F', done: '#5E3A8C', soldout: '#A87FE8', closed: '#B8A6CC', captcha: '#C65D8F' };
-      const label = { queue: 'QUEUE', checkout: 'CHECKOUT', cart: 'CART', stock: 'STOCK', done: 'THANKS', soldout: 'CHECKOUT', closed: 'UNKNOWN', captcha: 'UNKNOWN', page: 'UNKNOWN' };
-      let html = '<div style="font-weight:800;margin-top:10px">ウィンドウ別ETA</div>';
+      const releaseAt = (run2 && run2.releaseAt) || todayAt(cfg2.releaseTime);
+      const color = { QUEUE: '#B388F5', CHECKOUT: '#7A4FB5', CART: '#9B6FE0', STOCK: '#C65D8F', THANKS: '#5E3A8C', UNKNOWN: '#B8A6CC' };
+      const now = Date.now();
+      let html = '<div style="font-weight:800;margin-top:10px">ETA監視（通過予想と実績）</div>';
       for (let seat = 1; seat <= cfg2.seats; seat++) {
+        const sess = load('etaMon:seat:' + seat, null);
         const info = load('seat:' + seat, null);
-        if (!info || (run2 && info.runId !== run2.id)) {
-          html += `<div style="padding:6px 8px;border-left:5px solid #B8A6CC;border-radius:16px;margin-top:6px;background:rgba(255,255,255,.96);background-color:rgba(255,255,255,.96);color:#43265F;-webkit-text-fill-color:#43265F;padding:8px 10px">No.${seat} UNKNOWN / ETA未取得</div>`;
+        const usable = sess && (!run2 || sess.runId === run2.id);
+        if (!usable) {
+          html += `<div style="border-left:5px solid #B8A6CC;border-radius:16px;margin-top:6px;background:rgba(255,255,255,.96);background-color:rgba(255,255,255,.96);color:#43265F;-webkit-text-fill-color:#43265F;padding:8px 10px">No.${seat} UNKNOWN / ETA未取得（予測なし）</div>`;
           continue;
         }
-        const eta = info.eta;
-        const etaText = eta && eta.etaSeconds != null
-          ? `ETA約${Math.ceil(eta.etaSeconds/60)}分`
-          : 'ETA未取得（予測なし）';
-        let errorText = '';
-        if (info.passedAt && eta && eta.predictedPassAt) {
-          const errMin = Math.round((info.passedAt - eta.predictedPassAt) / 60000);
-          errorText = ` / 予測誤差 ${errMin >= 0 ? '+' : ''}${errMin}分`;
+        const staleSeat = now - (sess.seenAt || 0) > 15000;
+        const freshEta = sess.state === 'QUEUE' && sess.latestEta && !staleSeat
+          && now - sess.latestEta.seenAt <= 90000 ? sess.latestEta : null;
+        let detail = '';
+        if (sess.passedAt) {
+          const r = etaMonResult(sess);
+          detail = `実際の通過 ${sess.passExact ? fmtTime(sess.passedAt) : fmtTime(sess.passFrom) + '〜' + fmtTime(sess.passedAt)}`;
+          if (r && r.exact) {
+            detail += ` / 待ち ${etaMonSpan(r.wait)}`;
+            if (r.first != null) detail += ` / 初回予想との差 ${r.first >= 0 ? '+' : '-'}${etaMonSpan(r.first)}`;
+            if (r.last != null) detail += ` / 最終予想との差 ${r.last >= 0 ? '+' : '-'}${etaMonSpan(r.last)}`;
+          } else if (r) detail += ' / 通過時刻が確定できないため誤差は計算しません';
+        } else if (sess.kind === 'direct') {
+          detail = '順番待ちなし';
+        } else if (freshEta) {
+          const diffSec = (etaMonPredMid(freshEta) - releaseAt) / 1000;
+          detail = `通過予想 ${etaMonPredText(freshEta)}（ETA ${etaMonEtaText(freshEta)} / ${cfg2.releaseTime}より${etaMonSpan(diffSec)}${diffSec > 0 ? '遅い' : diffSec < 0 ? '早い' : 'ぴったり'}）`;
+        } else if (staleSeat) {
+          detail = 'ETA未取得（予測なし）/ 未確認（裏タブ停止の可能性）';
+        } else {
+          detail = 'ETA未取得（予測なし）' + (sess.lastEta ? ` / 最後に取れたのは ${fmtTime(sess.lastEta.seenAt)}` : '');
         }
-        const stale = Date.now() - info.at > 15000 ? ' / 未確認（裏タブ停止の可能性）' : '';
-        const sessionText = info.sessionSuspect ? ` / ⚠異常疑い: ${info.sessionSuspect}` : (info.health === 'cleared-unconfirmed' ? ' / 異常解除（未確認）' : '');
-        const histText = info.abnormalHistory && info.abnormalHistory.length ? ` / 異常履歴${info.abnormalHistory.length}件` : '';
-        const timesText = ` / 最終確認 ${fmtTime(info.lastSeenAt || info.at)} / 最終正常 ${fmtTime(info.lastNormalAt)} / 最終通信成功 ${info.lastCommOkAt ? fmtTime(info.lastCommOkAt) : '未確認'}`;
-        html += `<div style="padding:6px 8px;border-left:5px solid ${color[info.state] || '#B8A6CC'};border-radius:16px;margin-top:6px;background:rgba(255,255,255,.96);background-color:rgba(255,255,255,.96);color:#43265F;-webkit-text-fill-color:#43265F;padding:8px 10px">No.${seat} ${label[info.state] || 'UNKNOWN'} / ${etaText}${errorText}${stale}${sessionText}${histText}${timesText}</div>`;
+        const notices = [];
+        if (!staleSeat && sess.comm && sess.comm.error) notices.push(`⚠順番待ちの通信エラー（${sess.comm.error.text}）`);
+        if (!staleSeat && sess.state === 'QUEUE' && !freshEta) notices.push('⚠ETAを取得できないため予想時刻は表示していません');
+        if (info && info.runId === (run2 && run2.id) && info.sessionSuspect) notices.push(`⚠異常疑い: ${info.sessionSuspect}`);
+        html += `<div style="border-left:5px solid ${color[sess.state] || '#B8A6CC'};border-radius:16px;margin-top:6px;background:rgba(255,255,255,.96);background-color:rgba(255,255,255,.96);color:#43265F;-webkit-text-fill-color:#43265F;padding:8px 10px">No.${seat} ${sess.state || 'UNKNOWN'} / ${detail}${notices.length ? ' / ' + notices.join(' / ') : ''}</div>`;
       }
+      // 予想の精度（確定した記録だけ）
+      const results = etaMonAllSessions().map(etaMonResult).filter((r) => r && r.exact);
+      const median = (list) => {
+        const a = list.slice().sort((x, y) => x - y);
+        const h = a.length >> 1;
+        return a.length % 2 ? a[h] : (a[h - 1] + a[h]) / 2;
+      };
+      let stats = `確定した記録 ${results.length}件`;
+      if (results.length) {
+        stats += ` / 待ち時間（中央値） ${etaMonSpan(median(results.map((r) => r.wait)))}`;
+        const firsts = results.filter((r) => r.first != null).map((r) => r.first);
+        if (firsts.length) stats += ` / 初回予想の誤差（中央値） ${etaMonSpan(median(firsts.map(Math.abs)))}（実際は${median(firsts) >= 0 ? '遅い' : '早い'}傾向）`;
+      }
+      html += `<div style="border-radius:16px;margin-top:6px;background:rgba(255,255,255,.96);background-color:rgba(255,255,255,.96);color:#43265F;-webkit-text-fill-color:#43265F;padding:8px 10px">予想の精度: ${stats}</div>`;
       el.innerHTML = html;
     }
 
@@ -1561,6 +1868,11 @@
       }
     });
     panel.querySelector('#mj-now').addEventListener('click', async () => { await beginRun(true); });
+    panel.querySelector('#mj-copyeta').addEventListener('click', async () => {
+      const text = etaMonExportText();
+      try { await navigator.clipboard.writeText(text); alert('ETA記録をコピーしました'); }
+      catch (_) { prompt('コピーしてください', text); }
+    });
     panel.querySelector('#mj-stop').addEventListener('click', () => {
       const run = load('run', {});
       appendLog('INFO', 0, '止めました');
