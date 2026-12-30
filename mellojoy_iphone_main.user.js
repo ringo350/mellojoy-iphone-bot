@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mellojoy iPhone 席取り補助（本体・8席）
 // @namespace    https://www.mellojoyjapan.com/
-// @version      1.24.0
+// @version      1.25.0
 // @description  iPhone / iPad Safari（Userscripts）用。席タブを時間差で開き、状態表示と12:00のカート投入を補助します。支払いは押しません。
 // @match        https://www.mellojoyjapan.com/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
   'use strict';
 
   const PREFIX = 'mjown:';
-  const VERSION = '1.24.0';
+  const VERSION = '1.25.0';
   // 動き出しは発売76分前（12:00発売なら10:44）。スタート目安はその少し前（10:35ごろ）。
   const MOVEMENT_LEAD_SEC = 4560;
   const START_GUIDE_LEAD_SEC = 5100;
@@ -295,7 +295,10 @@
     style.id = 'mjown-style';
     style.textContent = `
       #mjown-panel,#mjown-seat,#mjown-fab{color-scheme:only light !important;forced-color-adjust:none !important}
-      #mjown-panel{position:fixed !important;inset:0 !important;z-index:2147483647 !important;background:radial-gradient(circle at 12% 8%,rgba(220,198,255,.50) 0 54px,rgba(220,198,255,0) 55px),radial-gradient(circle at 92% 18%,rgba(233,216,255,.65) 0 38px,rgba(233,216,255,0) 39px),linear-gradient(165deg,#FFFFFF 0%,#F6EEFF 38%,#E9D8FF 72%,#DCC6FF 100%) !important;background-color:#F6EEFF !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;padding:30px 18px 90px !important;font:16px/1.55 "Hiragino Maru Gothic ProN","Hiragino Sans",-apple-system,sans-serif !important;overflow:auto !important;box-sizing:border-box !important;text-align:left !important}
+      #mjown-panel{position:fixed !important;left:0 !important;right:0 !important;bottom:0 !important;top:auto !important;max-height:86dvh !important;border-radius:28px 28px 0 0 !important;box-shadow:0 -12px 36px rgba(67,38,95,.28) !important;z-index:2147483647 !important;background:radial-gradient(circle at 12% 8%,rgba(220,198,255,.50) 0 54px,rgba(220,198,255,0) 55px),radial-gradient(circle at 92% 18%,rgba(233,216,255,.65) 0 38px,rgba(233,216,255,0) 39px),linear-gradient(165deg,#FFFFFF 0%,#F6EEFF 38%,#E9D8FF 72%,#DCC6FF 100%) !important;background-color:#F6EEFF !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;padding:14px 18px 90px !important;font:16px/1.55 "Hiragino Maru Gothic ProN","Hiragino Sans",-apple-system,sans-serif !important;overflow:auto !important;box-sizing:border-box !important;text-align:left !important}
+      #mjown-panel .mj-panelbar{position:sticky !important;top:0 !important;z-index:5 !important;display:flex !important;align-items:center !important;justify-content:space-between !important;gap:10px !important;padding:6px 2px 10px !important;background:rgba(246,238,255,.96) !important;background-color:rgba(246,238,255,.96) !important;border-radius:0 0 18px 18px !important}
+      #mjown-panel .mj-panelbar span{font-size:13px !important;font-weight:800 !important;color:#7A5C99 !important;-webkit-text-fill-color:#7A5C99 !important}
+      #mjown-panel .mj-minimize{flex:0 0 auto !important;min-width:132px !important;min-height:48px !important;margin-top:0 !important;padding:12px 18px !important;font-size:16px !important;background:linear-gradient(135deg,#C39BFA,#9B6FE0) !important;background-color:#A87FE8 !important;color:#FFFFFF !important;-webkit-text-fill-color:#FFFFFF !important;border-color:#B388F5 !important}
       #mjown-panel #mj-view-settings,#mjown-panel #mj-view-tower{background:rgba(255,255,255,.94) !important;background-color:rgba(255,255,255,.94) !important;border:2px solid #EFE3FF !important;border-radius:30px !important;padding:22px 20px 24px !important;box-shadow:0 14px 34px rgba(155,111,224,.18) !important;box-sizing:border-box !important}
       #mjown-panel h2{font-size:27px !important;line-height:1.3 !important;margin:4px 0 4px !important;font-weight:800 !important;letter-spacing:.03em !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important}
       #mjown-panel .mj-version{display:inline-block !important;font-size:14px !important;font-weight:800 !important;color:#7A4FB5 !important;-webkit-text-fill-color:#7A4FB5 !important;background:#EFE3FF !important;background-color:#EFE3FF !important;border-radius:999px !important;padding:4px 13px !important;margin-bottom:18px !important;box-shadow:inset 0 0 0 1px #DCC6FF !important}
@@ -343,8 +346,8 @@
       #mjown-panel summary{font-weight:700 !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important}
       #mjown-status{white-space:pre-wrap !important;text-align:left !important;font-size:16px !important;line-height:1.7 !important;margin:18px 0 !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important}
       #mjown-eta-list{text-align:left !important;font-size:13px !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important}
-      #mjown-seat{position:fixed !important;inset:0 !important;z-index:2147483647 !important;background:radial-gradient(circle at 50% 34%,rgba(255,255,255,.9),rgba(255,255,255,0) 42%),linear-gradient(165deg,#FFFFFF,#F6EEFF 42%,#E9D8FF 76%,#DCC6FF) !important;background-color:#F6EEFF !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;display:flex !important;flex-direction:column !important;align-items:center !important;justify-content:center !important;gap:16px !important;font:700 34px "Hiragino Maru Gothic ProN","Hiragino Sans",-apple-system,sans-serif !important;pointer-events:none !important;text-align:center !important;padding:20px !important;box-sizing:border-box !important}
-      #mjown-seat.ready{background:linear-gradient(90deg,#D3B3FF,#B388F5) !important;background-color:#B388F5 !important;color:#35184F !important;-webkit-text-fill-color:#35184F !important;inset:auto !important;top:0 !important;left:0 !important;right:0 !important;height:96px !important;font-size:32px !important;flex-direction:column !important;justify-content:center !important;border-bottom:3px solid rgba(255,255,255,.85) !important;box-shadow:0 8px 22px rgba(139,92,196,.30) !important}
+      #mjown-seat{position:fixed !important;inset:0 !important;z-index:2147483647 !important;background:radial-gradient(circle at 50% 34%,rgba(255,255,255,.55),rgba(255,255,255,0) 42%),linear-gradient(165deg,rgba(255,255,255,.62),rgba(246,238,255,.55) 42%,rgba(233,216,255,.50) 76%,rgba(220,198,255,.55)) !important;background-color:rgba(246,238,255,.55) !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;display:flex !important;flex-direction:column !important;align-items:center !important;justify-content:center !important;gap:16px !important;font:700 34px "Hiragino Maru Gothic ProN","Hiragino Sans",-apple-system,sans-serif !important;pointer-events:none !important;text-align:center !important;padding:20px !important;box-sizing:border-box !important}
+      #mjown-seat.ready{background:linear-gradient(90deg,#D3B3FF,#B388F5) !important;background-color:#B388F5 !important;color:#35184F !important;-webkit-text-fill-color:#35184F !important;inset:auto !important;top:0 !important;left:0 !important;right:0 !important;height:76px !important;font-size:27px !important;flex-direction:column !important;justify-content:center !important;border-bottom:3px solid rgba(255,255,255,.85) !important;box-shadow:0 8px 22px rgba(139,92,196,.30) !important}
       #mjown-seat small{font-size:15px !important;font-weight:700 !important;opacity:.95 !important;color:inherit !important;-webkit-text-fill-color:inherit !important}
       body.mjown-ready{box-shadow:inset 0 0 0 8px #B388F5 !important}
     `;
@@ -464,6 +467,8 @@
       if (!list.includes(seatNo)) list.push(seatNo);
       return list.sort((a, b) => a - b);
     }
+    let seatMinimized = false;
+    try { seatMinimized = sessionStorage.getItem(PREFIX + 'seatMinimized') === '1'; } catch (_) {}
     function renderSeat(state, ready) {
       ensureStyle();
       let el = document.getElementById('mjown-seat');
@@ -472,16 +477,33 @@
         el.id = 'mjown-seat';
         document.documentElement.appendChild(el);
       }
-      el.className = ready ? 'ready' : '';
+      // 小さく／戻すボタン（待機表示だけ）。表示本体はタップを通すので、
+      // ロゴなどページ側の操作を塞がない。ボタンだけタップを受ける。
+      if (!el.__mjownBound) {
+        el.__mjownBound = true;
+        el.addEventListener('click', (event) => {
+          const btn = event.target && event.target.closest ? event.target.closest('[data-mj-seat-toggle]') : null;
+          if (!btn) return;
+          seatMinimized = !seatMinimized;
+          try { sessionStorage.setItem(PREFIX + 'seatMinimized', seatMinimized ? '1' : '0'); } catch (_) {}
+          renderSeat(detectState(), serverNow() >= ((load('run', null) || {}).releaseAt || 0) && detectState() === 'checkout');
+        });
+      }
+      const toggleBtn = `<button type="button" data-mj-seat-toggle="1" style="pointer-events:auto !important;position:absolute !important;top:12px !important;right:12px !important;min-width:104px !important;min-height:48px !important;border:2px solid #B388F5 !important;border-radius:999px !important;background:rgba(255,255,255,.96) !important;background-color:rgba(255,255,255,.96) !important;color:#5E3A8C !important;-webkit-text-fill-color:#5E3A8C !important;font:800 15px \"Hiragino Maru Gothic ProN\",\"Hiragino Sans\",-apple-system,sans-serif !important;box-shadow:0 8px 20px rgba(139,92,196,.26) !important">${seatMinimized ? '大きくする' : '小さくする'}</button>`;
+      el.className = ready ? 'ready' : (seatMinimized ? 'minimized' : '');
       // 決済できるウィンドウは上部に帯だけ出し、下の決済画面が見えるようにする。
       // タブ一覧でも分かるようタイトルも決済OK表記にする。
-      // それ以外（順番待ち等）は全画面で番号表示。設定パネルはウィンドウ側に出さない。
+      // それ以外（順番待ち等）は半透明の待機表示。どちらもタップはページへ通す。
       el.style.cssText = ready
-        ? 'position:fixed !important;top:0 !important;left:0 !important;right:0 !important;height:96px !important;z-index:2147483647 !important;color-scheme:only light !important;background:linear-gradient(90deg,#D3B3FF,#B388F5) !important;background-color:#B388F5 !important;color:#35184F !important;-webkit-text-fill-color:#35184F !important;display:flex !important;flex-direction:column !important;align-items:center !important;justify-content:center !important;gap:2px !important;font:900 32px/1.2 "Hiragino Maru Gothic ProN","Hiragino Sans",-apple-system,sans-serif !important;pointer-events:none !important;text-align:center !important;padding:8px 12px !important;box-sizing:border-box !important;border-bottom:3px solid rgba(255,255,255,.85) !important;box-shadow:0 8px 22px rgba(139,92,196,.30) !important;visibility:visible !important;opacity:1 !important'
-        : 'position:fixed !important;inset:0 !important;z-index:2147483647 !important;color-scheme:only light !important;background:radial-gradient(circle at 50% 34%,rgba(255,255,255,.9),rgba(255,255,255,0) 42%),linear-gradient(165deg,#FFFFFF,#F6EEFF 42%,#E9D8FF 76%,#DCC6FF) !important;background-color:#F6EEFF !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;display:flex !important;flex-direction:column !important;align-items:center !important;justify-content:center !important;gap:16px !important;font:700 34px "Hiragino Maru Gothic ProN","Hiragino Sans",-apple-system,sans-serif !important;pointer-events:none !important;text-align:center !important;padding:20px !important;box-sizing:border-box !important;visibility:visible !important;opacity:1 !important';
+        ? 'position:fixed !important;top:0 !important;left:0 !important;right:0 !important;height:76px !important;z-index:2147483647 !important;color-scheme:only light !important;background:linear-gradient(90deg,rgba(211,179,255,.96),rgba(179,136,245,.96)) !important;background-color:rgba(179,136,245,.96) !important;color:#35184F !important;-webkit-text-fill-color:#35184F !important;display:flex !important;flex-direction:column !important;align-items:center !important;justify-content:center !important;gap:2px !important;font:900 27px/1.2 "Hiragino Maru Gothic ProN","Hiragino Sans",-apple-system,sans-serif !important;pointer-events:none !important;text-align:center !important;padding:8px 12px !important;box-sizing:border-box !important;border-bottom:3px solid rgba(255,255,255,.85) !important;box-shadow:0 8px 22px rgba(139,92,196,.30) !important;visibility:visible !important;opacity:1 !important'
+        : seatMinimized
+          ? 'position:fixed !important;top:10px !important;right:10px !important;left:auto !important;bottom:auto !important;width:auto !important;height:auto !important;z-index:2147483647 !important;color-scheme:only light !important;background:rgba(255,255,255,.94) !important;background-color:rgba(255,255,255,.94) !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;display:flex !important;flex-direction:row !important;align-items:center !important;justify-content:center !important;gap:10px !important;font:800 17px/1.2 "Hiragino Maru Gothic ProN","Hiragino Sans",-apple-system,sans-serif !important;pointer-events:none !important;text-align:center !important;padding:10px 12px !important;box-sizing:border-box !important;border:2px solid #C9A8F5 !important;border-radius:999px !important;box-shadow:0 8px 20px rgba(139,92,196,.26) !important;visibility:visible !important;opacity:1 !important'
+          : 'position:fixed !important;inset:0 !important;z-index:2147483647 !important;color-scheme:only light !important;background:radial-gradient(circle at 50% 34%,rgba(255,255,255,.55),rgba(255,255,255,0) 42%),linear-gradient(165deg,rgba(255,255,255,.62),rgba(246,238,255,.55) 42%,rgba(233,216,255,.50) 76%,rgba(220,198,255,.55)) !important;background-color:rgba(246,238,255,.55) !important;color:#43265F !important;-webkit-text-fill-color:#43265F !important;display:flex !important;flex-direction:column !important;align-items:center !important;justify-content:center !important;gap:14px !important;font:700 30px "Hiragino Maru Gothic ProN","Hiragino Sans",-apple-system,sans-serif !important;pointer-events:none !important;text-align:center !important;padding:20px !important;box-sizing:border-box !important;visibility:visible !important;opacity:1 !important';
       el.innerHTML = ready
-        ? `<div>▶ 決済OK　No.${seatNo}</div><small style="font-size:16px;font-weight:800">決済OK: ${payableSeats().join('・')}</small>`
-        : `<div style="width:164px;height:164px;border:4px solid #B388F5;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:rgba(255,255,255,.96);background-color:rgba(255,255,255,.96);color:#43265F;-webkit-text-fill-color:#43265F;box-shadow:0 16px 34px rgba(139,92,196,.24)"><small style="font-size:15px;letter-spacing:.18em">WINDOW</small><div style="font-size:56px;line-height:1">No.${seatNo}</div></div><small>待機中 — このタブはそのままにしてください</small><small>${STATE_LABEL[state] || state}</small>`;
+        ? `<div>▶ 決済OK　No.${seatNo}</div><small style="font-size:15px;font-weight:800">決済OK: ${payableSeats().join('・')}</small>`
+        : seatMinimized
+          ? `<span>No.${seatNo} ${STATE_LABEL[state] || state}</span><button type="button" data-mj-seat-toggle="1" style="pointer-events:auto !important;min-width:92px !important;min-height:44px !important;border:2px solid #B388F5 !important;border-radius:999px !important;background:linear-gradient(135deg,#C39BFA,#9B6FE0) !important;background-color:#A87FE8 !important;color:#FFFFFF !important;-webkit-text-fill-color:#FFFFFF !important;font:800 14px \"Hiragino Maru Gothic ProN\",\"Hiragino Sans\",-apple-system,sans-serif !important">大きくする</button>`
+          : `${toggleBtn}<div style="width:132px;height:132px;border:4px solid #B388F5;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:rgba(255,255,255,.88);background-color:rgba(255,255,255,.88);color:#43265F;-webkit-text-fill-color:#43265F;box-shadow:0 16px 34px rgba(139,92,196,.24)"><small style="font-size:14px;letter-spacing:.18em">WINDOW</small><div style="font-size:46px;line-height:1">No.${seatNo}</div></div><small>待機中 — このタブはそのままにしてください</small><small>${STATE_LABEL[state] || state}</small>`;
       document.body && document.body.classList.toggle('mjown-ready', !!ready);
       const title = ready ? `【決済OK】No.${seatNo}` : `No.${seatNo} ${STATE_LABEL[state] || state}`;
       if (document.title !== title) document.title = title;
@@ -508,6 +530,23 @@
     }
 
     let cartBusy = false;
+    let cartCooldownUntil = 0;
+    // カートは全ウィンドウ共有。複数席が同時に入れ替えると重複・競合するので、
+    // localStorageのロックで1席だけがカート操作し、全体でも短時間に繰り返さない。
+    function acquireCartLock(minIntervalMs) {
+      const now = Date.now();
+      const lock = load('cartLock', null);
+      if (lock && lock.runId === runId && lock.seat !== seatNo && now - (lock.at || 0) < 15000) return false;
+      const last = load('cartLastCheck', null);
+      if (last && last.runId === runId && now - (last.at || 0) < (minIntervalMs || 0)) return false;
+      save('cartLock', { runId, seat: seatNo, at: now });
+      save('cartLastCheck', { runId, seat: seatNo, at: now });
+      return true;
+    }
+    function releaseCartLock() {
+      const lock = load('cartLock', null);
+      if (lock && lock.runId === runId && lock.seat === seatNo) localStorage.removeItem(PREFIX + 'cartLock');
+    }
     let cartAttempts = 0;
     let lastCartAttemptAt = 0;
     let lastNoStockLogAt = 0;
@@ -574,9 +613,9 @@
       } catch (_) {}
       return { ok: res.ok, status: res.status, detail };
     }
-    async function finishPicked(picked, cfg) {
+    async function finishPicked(picked, cfg, state) {
       if (!picked.length) {
-        if (Date.now() - lastNoStockLogAt >= 10000) {
+        if (Date.now() - lastNoStockLogAt >= 30000) {
           lastNoStockLogAt = Date.now();
           appendLog('DEBUG', seatNo, '在庫確認: 対象なし（売り切れ／未発売）');
         }
@@ -587,25 +626,39 @@
       appendLog('INFO', seatNo, `カート追加: ${picked.map((x) => `${x.title}×${cfg.quantity}`).join('、')}`);
       const result = await addToCart(picked, cfg.quantity);
       if (result.ok) {
-        cartDone = true;
-        appendLog('INFO', seatNo, `✅ カート追加成功（${picked.length}種類×${cfg.quantity}個）`);
+        appendLog('INFO', seatNo, `✅ カート追加成功（${picked.length}種類×${cfg.quantity}個）${state === 'queue' ? '（順番待ち中・画面はそのまま）' : ''}`);
         heartbeat({ cart: picked.map((x) => x.title), cartAt: Date.now(), cartResult: 'ok' });
+        if (state === 'queue') {
+          // 順番待ち中は再読み込みしない（順番を壊さない）。
+          // 売り切れが出たら入れ替えられるよう、監視は続ける。
+          cartAttempts = 0;
+          return;
+        }
+        cartDone = true;
         location.reload();
         return;
       }
       const soldout = /売り切れ|在庫|sold out|not available|unavailable/i.test(result.detail || '');
       appendLog('WARNING', seatNo, `${soldout ? '売り切れ' : 'カート追加失敗'}（HTTP ${result.status}${result.detail ? ' / ' + result.detail : ''}）`);
       heartbeat({ cartResult: soldout ? 'soldout' : 'error', cartError: result.detail || ('HTTP ' + result.status), cartAt: Date.now() });
-      if (cartAttempts >= 3) cartDone = true;
+      if (state === 'queue') {
+        // 順番待ち中は失敗しても止め切らず、間隔を空けて入れ替えを続ける
+        if (cartAttempts >= 3) { cartAttempts = 0; cartCooldownUntil = Date.now() + 30000; }
+        else cartCooldownUntil = Date.now() + 10000;
+      } else if (cartAttempts >= 3) cartDone = true;
     }
 
-    async function tryCart(cfg) {
-      if (cartDone || cartBusy) return;
+    async function tryCart(cfg, state) {
+      if (cartDone || cartBusy || verifying) return;
+      if (Date.now() < cartCooldownUntil) return;
       if (cartAttempts && Date.now() - lastCartAttemptAt < 5000) return;
+      if (!cfg.buyAll && !splitWords(cfg.keywords).length) return;
+      // 共有カートの競合防止: 全席で5秒に1回まで、操作は1席だけ
+      if (!acquireCartLock(5000)) return;
       cartBusy = true;
-      try { await tryCartInner(cfg); } finally { cartBusy = false; }
+      try { await tryCartInner(cfg, state); } finally { cartBusy = false; releaseCartLock(); }
     }
-    async function tryCartInner(cfg) {
+    async function tryCartInner(cfg, state) {
       const keywords = cfg.buyAll ? [] : splitWords(cfg.keywords);
       const excludes = splitWords(cfg.excludeKeywords);
       if (!cfg.buyAll && !keywords.length) return;
@@ -629,8 +682,11 @@
         return;
       }
       if (prep.capacity <= 0) {
-        appendLog('INFO', seatNo, 'カートはすでに最大種類数のため追加しません');
-        cartDone = true;
+        if (state !== 'queue') {
+          appendLog('INFO', seatNo, 'カートはすでに最大種類数のため追加しません');
+          cartDone = true;
+        }
+        // 順番待ち中は、売り切れが出たときに入れ替えられるよう監視を続ける
         return;
       }
       const limit = prep.capacity;
@@ -689,15 +745,16 @@
           }
         }
         if (picked.length) appendLog('INFO', seatNo, `在庫が出ました: 対象 ${picked.length} 件`);
-        await finishPicked(picked, cfg);
+        await finishPicked(picked, cfg, state);
       } catch (e) {
         appendLog('WARNING', seatNo, '在庫確認／カート追加エラー: ' + String(e && e.message || e));
         // 次の周期で再試行
       }
     }
 
-    async function verifyCart() {
-      if (verifying || Date.now() - lastVerify < 8000) return;
+    async function verifyCart(state) {
+      if (verifying || cartBusy || Date.now() - lastVerify < 8000) return;
+      if (!acquireCartLock(5000)) return;
       verifying = true;
       lastVerify = Date.now();
       try {
@@ -728,12 +785,14 @@
             body: JSON.stringify({ id: item.key || item.variant_id, quantity: 0 }),
           });
         }
-        appendLog('WARNING', seatNo, `売り切れ除去: ${bad.map((i) => i.product_title || i.title).join('、')}`);
+        appendLog('WARNING', seatNo, `売り切れ除去: ${bad.map((i) => i.product_title || i.title).join('、')}${state === 'queue' ? '（順番待ち中・画面はそのまま）' : ''}`);
         heartbeat({ removedSoldout: bad.map((i) => i.product_title || i.title), removedAt: Date.now() });
-        location.reload();
+        // 順番待ち画面は再読み込みしない（順番・遷移を壊さない）
+        if (state !== 'queue') location.reload();
       } catch (_) {
       } finally {
         verifying = false;
+        releaseCartLock();
       }
     }
 
@@ -849,13 +908,18 @@
         return;
       }
 
-      // 発売時刻を過ぎたら在庫を見てカート投入（支払いは押さない）
-      if (now >= releaseAt - 2000 && now < releaseAt + 180000 && state !== 'queue' && state !== 'closed') {
-        tryCart(cfg);
+      // 発売時刻を過ぎたら在庫を見てカート投入（支払いは押さない）。
+      // 順番待ち席でも続ける: キューが短いうちに売り切れ除去・対象追加で
+      // カートを入れ替え、通過した瞬間に決済できる状態にしておく。
+      // 順番待ち画面自体は再読み込み・遷移させない（カート操作は通信のみ）。
+      if (now >= releaseAt - 2000 && now < releaseAt + 30 * 60000
+        && state !== 'closed' && state !== 'captcha' && state !== 'done') {
+        tryCart(cfg, state);
       }
-      // 発売後、カート内の売り切れ商品を検知して除去する
-      if (now >= releaseAt && (state === 'checkout' || state === 'cart' || state === 'soldout')) {
-        verifyCart();
+      // 発売後、カート内の売り切れ商品を検知して除去する（順番待ち中も）
+      if (now >= releaseAt && now < releaseAt + 30 * 60000
+        && (state === 'checkout' || state === 'cart' || state === 'soldout' || state === 'queue')) {
+        verifyCart(state);
       }
       if (now >= releaseAt && state === 'checkout') assistCheckout(cfg);
     }
@@ -1155,7 +1219,17 @@
     panel.style.setProperty('background-color', '#F6EEFF', 'important');
     panel.style.setProperty('color', '#43265F', 'important');
     panel.style.setProperty('-webkit-text-fill-color', '#43265F', 'important');
+    // 全画面を覆わず下側シートにする（上部のロゴ等を押せるように）
+    panel.style.setProperty('position', 'fixed', 'important');
+    panel.style.setProperty('left', '0', 'important');
+    panel.style.setProperty('right', '0', 'important');
+    panel.style.setProperty('bottom', '0', 'important');
+    panel.style.setProperty('top', 'auto', 'important');
+    panel.style.setProperty('max-height', '86dvh', 'important');
+    panel.style.setProperty('overflow', 'auto', 'important');
+    panel.style.setProperty('border-radius', '28px 28px 0 0', 'important');
     panel.innerHTML = `
+      <div class="mj-panelbar"><span>上のページはそのまま操作できます</span><button id="mj-hide" class="mj-minimize" type="button">✕ 小さくする</button></div>
       <div id="mj-view-settings">
         <div class="mj-head">
           <h2>購入サポート（iPhone）</h2>
@@ -1483,7 +1557,7 @@
         fab = document.createElement('button');
         fab.id = 'mjown-fab';
         fab.textContent = 'メイン画面 v' + VERSION;
-        fab.style.cssText = 'position:fixed !important;right:12px !important;bottom:90px !important;z-index:2147483647 !important;color-scheme:only light !important;background:rgba(255,255,255,.92) !important;background-color:rgba(255,255,255,.92) !important;color:#5E3A8C !important;-webkit-text-fill-color:#5E3A8C !important;border:2px solid #C9A8F5 !important;border-radius:999px !important;padding:12px 16px !important;font:800 14px "Hiragino Maru Gothic ProN","Hiragino Sans",-apple-system,sans-serif !important;box-shadow:0 8px 20px rgba(139,92,196,.26) !important';
+        fab.style.cssText = 'position:fixed !important;right:12px !important;bottom:90px !important;z-index:2147483647 !important;color-scheme:only light !important;background:rgba(255,255,255,.92) !important;background-color:rgba(255,255,255,.92) !important;color:#5E3A8C !important;-webkit-text-fill-color:#5E3A8C !important;border:2px solid #C9A8F5 !important;border-radius:999px !important;padding:14px 18px !important;min-height:52px !important;font:800 15px "Hiragino Maru Gothic ProN","Hiragino Sans",-apple-system,sans-serif !important;box-shadow:0 8px 20px rgba(139,92,196,.26) !important';
         fab.addEventListener('click', () => { panel.style.display = 'block'; fab.remove(); });
         document.body.appendChild(fab);
       }
