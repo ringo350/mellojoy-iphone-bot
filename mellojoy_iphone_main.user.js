@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mellojoy iPhone 席取り補助（本体・8席）
 // @namespace    https://www.mellojoyjapan.com/
-// @version      1.25.0
+// @version      1.26.0
 // @description  iPhone / iPad Safari（Userscripts）用。席タブを時間差で開き、状態表示と12:00のカート投入を補助します。支払いは押しません。
 // @match        https://www.mellojoyjapan.com/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
   'use strict';
 
   const PREFIX = 'mjown:';
-  const VERSION = '1.25.0';
+  const VERSION = '1.26.0';
   // 動き出しは発売76分前（12:00発売なら10:44）。スタート目安はその少し前（10:35ごろ）。
   const MOVEMENT_LEAD_SEC = 4560;
   const START_GUIDE_LEAD_SEC = 5100;
@@ -699,33 +699,55 @@
             if (variant) picked.push({ id: variant.id, title: product.title });
           }
         } else {
-          for (const keyword of keywords) {
-            if (picked.length >= limit) break;
+          // キーワード1行でも、その語を含む商品を複数種類拾う。
+          // （例: 「スフレ」1行でスフレ系を最大種類数まで）
+          // 重複した行は無関係（同じ結果になる）。複数キーワードのときは
+          // 1つ目の語で枠を埋め切らないよう、各語から順番に1件ずつ拾う。
+          const uniqueKeywords = [...new Map(keywords.map((k) => [k.toLowerCase(), k])).values()];
+          const candidatesByKeyword = uniqueKeywords.map((keyword) => {
             // 書式: Z072 / Z072-2（SKU完全一致） / Z072:シーソルト（味指定） / 商品名:味
             const [mainPart, variantPart] = keyword.split(/[:/]/).map((x) => (x || '').trim());
             const kw = mainPart.toLowerCase();
             const vw = (variantPart || '').toLowerCase();
-            let found = null;
+            const candidates = [];
             for (const product of products) {
               const productHay = [product.title, product.handle, product.tags].join(' ').toLowerCase();
               if (excludes.some((x) => productHay.includes(x.toLowerCase()))) continue;
               for (const variant of product.variants || []) {
                 if (!variant.available) continue;
+                // すでにカートにある商品は種類数を増やさないので追加対象から外す
+                if (prep.remainingIds.has(variant.id)) continue;
                 const sku = String(variant.sku || '').toLowerCase();
                 const variantHay = [variant.title, variant.option1, variant.option2, variant.option3, variant.sku]
                   .join(' ').toLowerCase();
                 const mainMatch = sku === kw || productHay.includes(kw) || variantHay.includes(kw);
                 const variantMatch = !vw || variantHay.includes(vw);
-                if (mainMatch && variantMatch) { found = { product, variant, exact: sku === kw }; break; }
+                if (mainMatch && variantMatch) {
+                  candidates.push({
+                    id: variant.id,
+                    sku: variant.sku || '',
+                    price: Number(variant.price) || 0,
+                    title: product.title + ' ' + (variant.title || ''),
+                    exact: sku === kw,
+                  });
+                  break; // 同じ商品からは1種類だけ（味違いで枠を埋めない）
+                }
               }
-              if (found && found.exact) break;
-              if (found) break;
             }
-            // すでにカートにある商品は種類数を増やさないので追加対象から外す
-            if (found && prep.remainingIds.has(found.variant.id)) continue;
-            if (found && !picked.some((x) => x.id === found.variant.id)) {
-              picked.push({ id: found.variant.id, sku: found.variant.sku || '', price: Number(found.variant.price) || 0, title: found.product.title + ' ' + (found.variant.title || '') });
+            // SKU完全一致を先に拾う
+            candidates.sort((a, b) => (b.exact ? 1 : 0) - (a.exact ? 1 : 0));
+            return candidates;
+          });
+          for (let round = 0; picked.length < limit; round++) {
+            let addedInRound = false;
+            for (const candidates of candidatesByKeyword) {
+              if (picked.length >= limit) break;
+              const item = candidates[round];
+              if (!item || picked.some((x) => x.id === item.id)) continue;
+              picked.push(item);
+              addedInRound = true;
             }
+            if (!addedInRound) break;
           }
           // 買取価格が設定されていれば利益順に並べ替え、最低利益未満を外す
           const priceMap = {};
