@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mellojoy iPhone 席取り補助（本体・8席）
 // @namespace    https://www.mellojoyjapan.com/
-// @version      1.27.0
+// @version      1.28.0
 // @description  iPhone / iPad Safari（Userscripts）用。席タブを時間差で開き、状態表示と12:00のカート投入を補助します。支払いは押しません。
 // @match        https://www.mellojoyjapan.com/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
   'use strict';
 
   const PREFIX = 'mjown:';
-  const VERSION = '1.27.0';
+  const VERSION = '1.28.0';
   // 動き出しは発売76分前（12:00発売なら10:44）。スタート目安はその少し前（10:35ごろ）。
   const MOVEMENT_LEAD_SEC = 4560;
   const START_GUIDE_LEAD_SEC = 5100;
@@ -259,21 +259,43 @@
     if (/\/cart\/c\//.test(path) || path === '/cart') return 'cart';
     return null;
   }
+  // キュー（並び）画面の文言。URLが /checkouts/cn/... でも、並び中は決済OKにしない。
+  const QUEUE_TEXT_RE = /まもなくチェックアウト|予想待ち時間|順番待ち|お待ちください|分程お待ち|チェックアウトまで|アクセスが集中|混雑しています|you are in line|in the queue|waiting room/i;
+  // 決済フォームの実在確認（v1.28.0）。2027-01-02実機で、キュー中なのに
+  // URLだけで全席「決済ページに入りました」と誤判定したため、住所・カード等の
+  // 入力欄／支払いボタンが実際に画面にある場合だけ決済画面とする。
+  // カード欄は外部iframeで読めないことがあるため、住所・メール欄も根拠にする。
+  function checkoutEvidence() {
+    const reasons = [];
+    try {
+      const q = (sel) => !!document.querySelector(sel);
+      if (q('input[autocomplete="cc-number"],input[name*="card" i],input[id*="card" i]')) reasons.push('カード入力欄');
+      if (q('input[autocomplete="email"],input[type="email"],input[name*="email" i]')) reasons.push('メール入力欄');
+      if (q('input[autocomplete="street-address"],input[autocomplete="address-line1"],input[autocomplete="postal-code"],input[autocomplete="address-level1"],input[name*="address" i],input[name*="postal" i],input[name*="zip" i]')) reasons.push('住所入力欄');
+      const btns = document.querySelectorAll('button,input[type="submit"]');
+      for (const b of btns) {
+        if (/今すぐ支払う|注文を確定|支払いを完了|pay now|complete order/i.test(b.innerText || b.value || '')) { reasons.push('支払いボタン'); break; }
+      }
+    } catch (_) {}
+    // 入力欄系が1つ以上＋合計2つ以上の根拠で決済フォームありとする
+    const hasField = reasons.some((r) => r.includes('入力欄'));
+    return { ok: hasField && reasons.length >= 2, reasons };
+  }
   function detectState() {
     const text = pageText();
     const url = location.href;
-    // 順番待ち画面はURLが /checkouts/cn/... のまま（throttleなし）で出ることがある。
-    // その場合URL判定が先だと決済画面と誤判定して決済OK帯が出てしまうため、
-    // 順番待ちの文言はURL判定より先に見る（注文完了・在庫エラー画面は除く）。
-    if (!/\/thank-you|\/stock-problems/.test(location.pathname)
-      && /まもなくチェックアウト|予想待ち時間|順番待ち|\d+\s*[〜~\-]\s*\d+\s*分程お待ち|約\s*\d+\s*分程お待ち/.test(text)) return 'queue';
+    if (!/\/thank-you|\/stock-problems/.test(location.pathname) && QUEUE_TEXT_RE.test(text)) return 'queue';
     const byUrl = urlState();
+    if (byUrl === 'checkout') {
+      // URLだけでは決済OKにしない。フォームが無ければ並び／遷移中として扱う
+      return checkoutEvidence().ok ? 'checkout' : 'queue';
+    }
     if (byUrl) return byUrl;
     if (/captcha|私はロボットではありません|確認が必要です/i.test(text)) return 'captcha';
     if (/This store will be right back|まもなくオープン|パスワード/i.test(text)) return 'closed';
-    if (/お待ちください|順番待ち|予想待ち時間|まもなくチェックアウト|queue/i.test(text)) return 'queue';
+    if (QUEUE_TEXT_RE.test(text) || /queue/i.test(text)) return 'queue';
     if (/売り切れました|在庫がありません|sold out/i.test(text)) return 'soldout';
-    if (/\/checkouts?\//.test(url) || /支払い|お支払い|カード番号|今すぐ支払う|注文を確定/.test(text)) return 'checkout';
+    if (/\/checkouts?\//.test(url)) return checkoutEvidence().ok ? 'checkout' : 'queue';
     if (/\/cart/.test(url)) return 'cart';
     return 'page';
   }
@@ -756,11 +778,77 @@
     let lastCartAttemptAt = 0;
     let lastNoStockLogAt = 0;
     let lastCartPrepFailAt = 0;
-    // 入場リンク（枠取り用直カート）のvariant ID一覧
+    // 入場リンク（枠取り用直カート）のvariant ID一覧。
+    // 設定のframeUrlだけでなく、スタート時に確定したframeStatusのURL・
+    // 手動リンクも見る（自動選択で変わった場合に古いIDだけ見て残す事故防止）。
+    // IDは文字列で比較する（cart.js側が文字列で返っても一致させる）。
     function frameVariantIds(cfg) {
-      const m = String((cfg && cfg.frameUrl) || '').match(/\/cart\/([^?#]+)/);
-      if (!m) return new Set();
-      return new Set(m[1].split(',').map((part) => Number(String(part).split(':')[0])).filter((n) => n > 0));
+      const ids = new Set();
+      const urls = [cfg && cfg.frameUrl, cfg && cfg.manualFrameUrl];
+      try { const fs = load('frameStatus', null); if (fs && fs.url) urls.push(fs.url); } catch (_) {}
+      for (const u of urls) {
+        const m = String(u || '').match(/\/cart\/([^?#]+)/);
+        if (!m) continue;
+        for (const part of m[1].split(',')) {
+          const id = String(part).split(':')[0].trim();
+          if (/^\d+$/.test(id)) ids.add(id);
+        }
+      }
+      return ids;
+    }
+    function isFrameItem(item, frameIds) {
+      return frameIds.has(String(item && item.variant_id));
+    }
+    // 枠取り・売り切れ商品を除去し、再取得して消えたことを確認する。
+    // 消えていなければ variant_id 指定で1回だけ再試行し、それでも残れば
+    // { ok:false } を返す（呼び出し側は追加しない）。成否は必ずログに出す。
+    async function removeCartItems(bad, label) {
+      if (!bad.length) return { ok: true, removed: [] };
+      const names = bad.map((i) => i.product_title || i.title).join('、');
+      for (const item of bad) {
+        try {
+          await seatFetch('cart-change', '/cart/change.js', {
+            method: 'POST', credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: item.key || item.variant_id, quantity: 0 }),
+          });
+        } catch (_) {}
+      }
+      const stillThere = async () => {
+        try {
+          const res = await seatFetch('cart', '/cart.js', { credentials: 'include', cache: 'no-store' });
+          if (!res.ok) return null;
+          const cart = await res.json();
+          const items = Array.isArray(cart.items) ? cart.items : [];
+          const badKeys = new Set(bad.map((i) => String(i.key || i.variant_id)));
+          const badVars = new Set(bad.map((i) => String(i.variant_id)));
+          return items.filter((i) => badKeys.has(String(i.key || i.variant_id)) || badVars.has(String(i.variant_id)));
+        } catch (_) { return null; }
+      };
+      let remain = await stillThere();
+      if (remain && remain.length) {
+        for (const item of remain) {
+          try {
+            await seatFetch('cart-change', '/cart/change.js', {
+              method: 'POST', credentials: 'include',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id: item.variant_id, quantity: 0 }),
+            });
+          } catch (_) {}
+        }
+        remain = await stillThere();
+      }
+      if (remain === null) {
+        appendLog('WARNING', seatNo, `${label}: 除去後のカート確認に失敗（${names}）`);
+        return { ok: false, removed: [] };
+      }
+      if (remain.length) {
+        appendLog('WARNING', seatNo, `${label}: 除去できず残っています（${remain.map((i) => i.product_title || i.title).join('、')}）`);
+        return { ok: false, removed: [] };
+      }
+      appendLog('WARNING', seatNo, `${label}: 除去を確認しました（${names}）`);
+      heartbeat({ removedSoldout: bad.map((i) => i.product_title || i.title), removedAt: Date.now() });
+      return { ok: true, removed: bad };
     }
     // カート追加の前に、枠取り商品と売り切れ商品をカートから除去し、
     // 残っている種類数を数える。これをしないと枠取り商品が残ったまま
@@ -774,25 +862,16 @@
         const items = Array.isArray(cart.items) ? cart.items : [];
         const available = new Map();
         for (const product of products || []) {
-          for (const variant of product.variants || []) available.set(variant.id, !!variant.available);
+          for (const variant of product.variants || []) available.set(String(variant.id), !!variant.available);
         }
         const frameIds = frameVariantIds(cfg);
-        const bad = items.filter((item) => frameIds.has(item.variant_id)
-          || (available.has(item.variant_id) && !available.get(item.variant_id)));
-        for (const item of bad) {
-          const res = await seatFetch('cart-change', '/cart/change.js', {
-            method: 'POST', credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id: item.key || item.variant_id, quantity: 0 }),
-          });
-          if (!res.ok) return null;
-        }
-        if (bad.length) {
-          appendLog('WARNING', seatNo, `カート追加前に除去: ${bad.map((i) => i.product_title || i.title).join('、')}`);
-          heartbeat({ removedSoldout: bad.map((i) => i.product_title || i.title), removedAt: Date.now() });
-        }
-        const badKeys = new Set(bad.map((i) => i.key || i.variant_id));
-        const remainingIds = new Set(items.filter((i) => !badKeys.has(i.key || i.variant_id)).map((i) => i.variant_id));
+        const bad = items.filter((item) => isFrameItem(item, frameIds)
+          || (available.has(String(item.variant_id)) && !available.get(String(item.variant_id))));
+        // 枠取り商品が残ったまま対象を追加しない。除去を確認できなければ追加しない
+        const removed = await removeCartItems(bad, 'カート追加前に除去');
+        if (!removed.ok) return null;
+        const badVars = new Set(bad.map((i) => String(i.variant_id)));
+        const remainingIds = new Set(items.filter((i) => !badVars.has(String(i.variant_id))).map((i) => i.variant_id));
         const capacity = Math.max(0, (Number(cfg.maxKinds) || 4) - remainingIds.size);
         return { remainingIds, capacity };
       } catch (_) {
@@ -990,30 +1069,35 @@
         const cart = await cartRes.json();
         const items = Array.isArray(cart.items) ? cart.items : [];
         if (!items.length) return;
+        // 枠取り商品の除去は商品一覧の取得成否に依存させない（先に除去する）
+        const frameIds = frameVariantIds(config());
+        const frameItems = items.filter((item) => isFrameItem(item, frameIds));
+        let removedAny = false;
+        if (frameItems.length) {
+          const r = await removeCartItems(frameItems, '枠取り商品を除去');
+          removedAny = r.ok;
+          if (!r.ok) return;
+        }
+        const rest = items.filter((item) => !isFrameItem(item, frameIds));
+        if (!rest.length) {
+          if (removedAny && state !== 'queue') location.reload();
+          return;
+        }
         const prodRes = await seatFetch('products','/products.json?limit=250', { credentials: 'include', cache: 'no-store' });
         if (!prodRes.ok) return;
         const data = await prodRes.json();
         const available = new Map();
         for (const product of data.products || []) {
-          for (const variant of product.variants || []) available.set(variant.id, !!variant.available);
+          for (const variant of product.variants || []) available.set(String(variant.id), !!variant.available);
         }
-        const frameIds = frameVariantIds(config());
-        const bad = items.filter((item) => frameIds.has(item.variant_id)
-          || (available.has(item.variant_id) && !available.get(item.variant_id)));
+        const bad = rest.filter((item) => available.has(String(item.variant_id)) && !available.get(String(item.variant_id)));
         if (!bad.length) {
-          heartbeat({ cartVerifiedAt: Date.now(), cartItems: items.map((i) => i.product_title || i.title) });
+          heartbeat({ cartVerifiedAt: Date.now(), cartItems: rest.map((i) => i.product_title || i.title) });
+          if (removedAny && state !== 'queue') location.reload();
           return;
         }
-        for (const item of bad) {
-          await seatFetch('cart-change','/cart/change.js', {
-            method: 'POST',
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id: item.key || item.variant_id, quantity: 0 }),
-          });
-        }
-        appendLog('WARNING', seatNo, `売り切れ除去: ${bad.map((i) => i.product_title || i.title).join('、')}${state === 'queue' ? '（順番待ち中・画面はそのまま）' : ''}`);
-        heartbeat({ removedSoldout: bad.map((i) => i.product_title || i.title), removedAt: Date.now() });
+        const r2 = await removeCartItems(bad, '売り切れ除去');
+        if (!r2.ok) return;
         // 順番待ち画面は再読み込みしない（順番・遷移を壊さない）
         if (state !== 'queue') location.reload();
       } catch (_) {
@@ -1104,7 +1188,7 @@
       if (ready) {
         notifyReady();
         if (!(prevInfo && prevInfo.runId === runId && prevInfo.readyLoggedAt)) {
-          appendLog('INFO', seatNo, `✅ 決済ページに入りました（${fmtLogTime(Date.now())} / ${((now - releaseAt) / 1000).toFixed(1)} 秒）`);
+          appendLog('INFO', seatNo, `✅ 決済ページに入りました（${fmtLogTime(Date.now())} / ${((now - releaseAt) / 1000).toFixed(1)} 秒 / 判定根拠: ${checkoutEvidence().reasons.join('・') || 'なし'}）`);
           heartbeat({ readyLoggedAt: Date.now() });
         }
       }
